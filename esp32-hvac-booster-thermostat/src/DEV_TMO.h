@@ -5,17 +5,45 @@
 #include <ArduinoHttpClient.h>
 #include <ArduinoJson.h>
 #include <ESPmDNS.h>
+#include <WiFiClientSecure.h>
 
 #define MOCK 0
 #define USE_CONFIG_SERVER 0
 #define SERVER_RETRIES 10
+#define USE_DAIKIN_API 1
 
 Adafruit_SSD1306 display(128, 32, &Wire, -1);
 
+// Booster thermostat modes (local)
 enum Modes {
     OFF = 0,
     HEATING = 1,
     COOLING = 2
+};
+
+// Daikin equipment status values from API
+enum DaikinEquipmentStatus {
+    DAIKIN_COOLING = 1,
+    DAIKIN_OVERCOOL_DEHUM = 2,
+    DAIKIN_HEATING = 3,
+    DAIKIN_FAN_ONLY = 4,
+    DAIKIN_IDLE = 5
+};
+
+// Daikin thermostat mode values from API
+enum DaikinMode {
+    DAIKIN_MODE_OFF = 0,
+    DAIKIN_MODE_HEAT = 1,
+    DAIKIN_MODE_COOL = 2,
+    DAIKIN_MODE_AUTO = 3,
+    DAIKIN_MODE_EMHEAT = 4
+};
+
+// Last conditioning mode for fan-only behavior
+enum LastConditioningMode {
+    LAST_NONE = 0,
+    LAST_HEATING = 1,
+    LAST_COOLING = 2
 };
 
 struct DEV_Thermostat : Service::Thermostat {
@@ -64,6 +92,28 @@ struct DEV_Thermostat : Service::Thermostat {
     float mockTemp = (float) 10;
     float mockTempIncrement = (float) 5 / (float) 9;
 
+    // Daikin API configuration
+    const char* daikinApiHost = "integrator-api.daikinskyport.com";
+    const char* daikinApiKey = "xRlFhz6VeDagdprV7PKRK3r6zCS5aQGR2EDgva7r";
+    const char* daikinEmail = "jhpinder@gmail.com";
+    const char* daikinDeviceId = "fbb324f0-4674-11ed-a63e-5ff63f49d26a";
+    const char* daikinIntegratorToken = "eyJjdHkiOiJKV1QiLCJlbmMiOiJBMjU2R0NNIiwiYWxnIjoiUlNBLU9BRVAifQ.MhTRePW3XHrUOKg1d8HaSFh5tBo8ixQAZJMD1SxcICNW6KXm5vDHLU-KZMUHFqi9RJsx5RnGYtWhe_y21RvDyvIfP21XIGYuUEpqcnZLnOirzSV8rTB0jDFI3lCP_W64mnzBgNCwr3EzdIsV0zJY_fj0QsKorhHaqP2fwBMM0t3i7KF3KpLk8k3VVyoEkgmQKkTt5Z8F4aG0A9qJ6NHEA28xtR74a1lwRD8G_raL6qxJbIYRDLlrfzgJeQUkx1u8Tt7JX3OlViUarOltSwsTcIQgpx5-kVNMKZRuz2e7bwbLHBFu3Lkvq8B89pkJZOFIelrGWRgKM-e9X4qLBoMabg.2nksjrdSAgyovIfO.78EAeAm_D0HVLk7KvtJgHi1A0cmxAh-Gb5NBxlX_MFaWtb0raItYGkXLvcenzIlS9a8xLVmCB6HBqz0COOqixMrrsrRIjBdO3LOT4FRRqsnru4nEi8T-ytwrxQ1agSXoUwdatWDQ8ji33az8qUbdHYtkmHD_sS5aDhyCZwzxpLXGxsh9X_YC8Wfjzb8PjhreJRA02WoO32JmyxCQJwa8jtoSMzwgBI_0jMPyfgoh_zNCSA-sknRjCRrclulERk_tK9-ertgi1l5NrH9VXUscA3eLUIlwatUlp6n89bZRxKdsFq9RkSJ7mahrvvk5jfxjTVCEd9ckSNHApV5fQfMyCfYVuBA8zZpfqepIeXhf8HHyteMNBsqvsaF0OMTnLYkAiCkAkLJH5vE765yKpDn1_OxthIWN8IKCQ6p2-kmaiTDpJduDyK_bo7tdgAm9rmHaxeHT0n0msVOwpYRYKvPLabNko5sAsEV98NiuH8IFL0KnhNrzHG03U1x1MyOiIEUaNKWAVd71O-TqBJnd95pIa_kUyjOYVmENpJV4psd1AJN7KL_T21GnNK5uxoyvR_0aGV1c5Dlq9MSDvqMxIpQFrUa7YCqSmUZd5qSawb2kAamssTkEsWaZjsj3mx1QMfWBjkyihDxYGaDyd39rgElGFpeo7_HdzUald8sqJrSQAE81UUba6Xldxupb_MkT8iwoS4x0JfeyYCM5jQk36vd-87g5RUg8VYbv39kMGAHw1gDNfwvhGk0i9byxAIkD6bYLFZ3505NrLoAbCaXIDB9gApwcNJfxdqtJDZQtO06Qogm_JqKQTmXtWDmiJPja38XSMOR89eM51jJOJ4nQmw4NXtO1pyp9RnO-3tKIJnbYFwje1AA7T0H9WHPrT4g8rQHo3YwAApLzs7zX4ZeJU5wdlr7giwO6P7obdUcBPQOlKS8y2sQnvFDTXElJwqw314bclvbISJALsrUI2vejkkmIeAcM90WWgoSVNX47tq1NWr8sijbZoXoZ8Ff_4A7Rj5lH2F7fRNnJDPINpnb0uxRpjNtWtxvyHVKNluYkZKTLqj_1r435ISUFP1OL8LaPIjozJzD0fLMQYnyl9qI0Dk3vBiuf303d0TljTJbCfAdrGxMMr5rBL0pjLwYfgHmksjwIpVi72BXUSkEw8UFyInWJkjYhWxDfkAmLqxOBH81GozzdGY3o8117Axy6D8WEXASyG8nFzrpjS0a3ckfscymwGoEGjv7KYFJnzkX7Gd1YUi2_tkYuYOE3khjjiBhAdlsfpuGMW77QmkFoy7v0yYlCcIsDW7P0ufmRmZOODe-HIEbZynubXu6msL1OtQ.Z6RjBl-wjXAnDWBqkzps_g";
+    
+    // Daikin API state
+    String daikinAccessToken = "";
+    unsigned long daikinTokenExpiresAt = 0;
+    unsigned long daikinPollInterval = 180000; // 3 minutes per API rate limit
+    unsigned long lastDaikinPollTime = 0;
+    
+    // Daikin equipment state
+    int daikinEquipmentStatus = DAIKIN_IDLE;
+    int daikinMode = DAIKIN_MODE_OFF;
+    LastConditioningMode lastConditioningMode = LAST_NONE;
+    
+    // Computed booster state
+    int boosterMode = OFF;
+    float boosterSpeed = 0;
+
     DEV_Thermostat() {
         thisCurrentHeatingCoolingState = new Characteristic::CurrentHeatingCoolingState();
         thisTargetHeatingCoolingState = new Characteristic::TargetHeatingCoolingState();
@@ -109,6 +159,12 @@ struct DEV_Thermostat : Service::Thermostat {
                 }
             }
             prevRetrievalTime = millis();
+        }
+
+        // Poll Daikin API at specified interval (3 minutes per rate limit)
+        if (USE_DAIKIN_API && millis() - lastDaikinPollTime > daikinPollInterval) {
+            pollDaikinStatus();
+            lastDaikinPollTime = millis();
         }
 
         int receivedData;
@@ -270,36 +326,43 @@ struct DEV_Thermostat : Service::Thermostat {
 
     void sendFanSpeed() {
         float toSend;
-        switch (thisTargetHeatingCoolingState->getVal()) {
+        
+        if (USE_DAIKIN_API) {
+            // Use Daikin-aware fan control logic
+            toSend = calculateDaikinAwareFanSpeed();
+        } else {
+            // Original local thermostat logic
+            switch (thisTargetHeatingCoolingState->getVal()) {
 
-            case OFF:
-            default:
-                toSend = 0;
-                break;
+                case OFF:
+                default:
+                    toSend = 0;
+                    break;
 
-            case COOLING:
+                case COOLING:
 
-                toSend = constrain(mapFloat(
-                    thisCurrentTemperature->getVal(),
-                    thisTargetTemperature->getVal(),
-                    thisTargetTemperature->getVal() + maxCoolingTempDelta,
-                    minimumFanSpeed,
-                    100
-                    ), minimumFanSpeed, 100);
+                    toSend = constrain(mapFloat(
+                        thisCurrentTemperature->getVal(),
+                        thisTargetTemperature->getVal(),
+                        thisTargetTemperature->getVal() + maxCoolingTempDelta,
+                        minimumFanSpeed,
+                        100
+                        ), minimumFanSpeed, 100);
 
-                break;
+                    break;
 
-            case HEATING:
+                case HEATING:
 
-                toSend = mapFloat(
-                    thisCurrentTemperature->getVal(),
-                    thisTargetTemperature->getVal(),
-                    thisTargetTemperature->getVal() - maxHeatingTempDelta,
-                    minimumFanSpeed,
-                    100
-                    );
- 
-                break;
+                    toSend = mapFloat(
+                        thisCurrentTemperature->getVal(),
+                        thisTargetTemperature->getVal(),
+                        thisTargetTemperature->getVal() - maxHeatingTempDelta,
+                        minimumFanSpeed,
+                        100
+                        );
+    
+                    break;
+            }
         }
 
         Serial.printf("Sending fan speed %f to fan controller...\n", toSend);
@@ -309,6 +372,225 @@ struct DEV_Thermostat : Service::Thermostat {
         } else {
             Serial.println("Failed to send to fan controller!");
         }
+    }
+
+    /**
+     * Calculate fan speed based on Daikin equipment status
+     * See DAIKIN_BOOSTER_BEHAVIOR.md for full behavior specification
+     */
+    float calculateDaikinAwareFanSpeed() {
+        float speed = 0;
+        
+        // Update last conditioning mode when actively heating or cooling
+        if (daikinEquipmentStatus == DAIKIN_COOLING || daikinEquipmentStatus == DAIKIN_OVERCOOL_DEHUM) {
+            lastConditioningMode = LAST_COOLING;
+            boosterMode = COOLING;
+        } else if (daikinEquipmentStatus == DAIKIN_HEATING) {
+            lastConditioningMode = LAST_HEATING;
+            boosterMode = HEATING;
+        }
+        
+        switch (daikinEquipmentStatus) {
+            case DAIKIN_COOLING:
+            case DAIKIN_OVERCOOL_DEHUM:
+                // Active cooling - run booster fans
+                boosterMode = COOLING;
+                speed = constrain(mapFloat(
+                    thisCurrentTemperature->getVal(),
+                    thisTargetTemperature->getVal(),
+                    thisTargetTemperature->getVal() + maxCoolingTempDelta,
+                    minimumFanSpeed,
+                    100
+                ), minimumFanSpeed, 100);
+                thisCurrentHeatingCoolingState->setVal(COOLING);
+                thisTargetHeatingCoolingState->setVal(COOLING);
+                break;
+                
+            case DAIKIN_HEATING:
+                // Active heating - run booster fans
+                boosterMode = HEATING;
+                speed = mapFloat(
+                    thisCurrentTemperature->getVal(),
+                    thisTargetTemperature->getVal(),
+                    thisTargetTemperature->getVal() - maxHeatingTempDelta,
+                    minimumFanSpeed,
+                    100
+                );
+                speed = constrain(speed, minimumFanSpeed, 100);
+                thisCurrentHeatingCoolingState->setVal(HEATING);
+                thisTargetHeatingCoolingState->setVal(HEATING);
+                break;
+                
+            case DAIKIN_FAN_ONLY:
+                // Fan only - behavior depends on last conditioning mode
+                if (lastConditioningMode == LAST_COOLING) {
+                    // After cooling: run booster fans to distribute remaining cool air
+                    boosterMode = COOLING;
+                    speed = constrain(mapFloat(
+                        thisCurrentTemperature->getVal(),
+                        thisTargetTemperature->getVal(),
+                        thisTargetTemperature->getVal() + maxCoolingTempDelta,
+                        minimumFanSpeed,
+                        100
+                    ), minimumFanSpeed, 100);
+                    thisCurrentHeatingCoolingState->setVal(COOLING);
+                } else if (lastConditioningMode == LAST_HEATING) {
+                    // After heating: do NOT run booster fans (avoid stale hot air)
+                    boosterMode = HEATING;
+                    speed = 0;
+                    thisCurrentHeatingCoolingState->setVal(OFF);
+                } else {
+                    // No previous conditioning mode
+                    boosterMode = OFF;
+                    speed = 0;
+                    thisCurrentHeatingCoolingState->setVal(OFF);
+                }
+                break;
+                
+            case DAIKIN_IDLE:
+            default:
+                // System idle - set mode based on Daikin mode, speed 0
+                if (daikinMode == DAIKIN_MODE_COOL || daikinMode == DAIKIN_MODE_AUTO) {
+                    boosterMode = COOLING;
+                } else if (daikinMode == DAIKIN_MODE_HEAT || daikinMode == DAIKIN_MODE_EMHEAT) {
+                    boosterMode = HEATING;
+                } else {
+                    boosterMode = OFF;
+                }
+                speed = 0;
+                thisCurrentHeatingCoolingState->setVal(OFF);
+                break;
+        }
+        
+        boosterSpeed = speed;
+        Serial.printf("Daikin Status: %d, Mode: %d, Last Cond: %d -> Booster Mode: %d, Speed: %.1f\n",
+            daikinEquipmentStatus, daikinMode, lastConditioningMode, boosterMode, speed);
+        
+        return speed;
+    }
+
+    /**
+     * Poll Daikin API for current thermostat status
+     */
+    void pollDaikinStatus() {
+        if (WiFi.status() != WL_CONNECTED) {
+            Serial.println("WiFi not connected, skipping Daikin poll");
+            return;
+        }
+        
+        // Check if we need to refresh the token
+        if (daikinAccessToken.length() == 0 || millis() > daikinTokenExpiresAt) {
+            if (!refreshDaikinToken()) {
+                Serial.println("Failed to refresh Daikin token");
+                return;
+            }
+        }
+        
+        // Get device status
+        WiFiClientSecure client;
+        client.setInsecure(); // Skip certificate verification for simplicity
+        
+        HttpClient http = HttpClient(client, daikinApiHost, 443);
+        http.setTimeout(10000);
+        
+        String endpoint = "/v1/devices/";
+        endpoint += daikinDeviceId;
+        
+        http.beginRequest();
+        http.get(endpoint);
+        http.sendHeader("Authorization", String("Bearer ") + daikinAccessToken);
+        http.sendHeader("x-api-key", daikinApiKey);
+        http.sendHeader("Content-Type", "application/json");
+        http.endRequest();
+        
+        int statusCode = http.responseStatusCode();
+        String response = http.responseBody();
+        
+        Serial.printf("Daikin API response code: %d\n", statusCode);
+        
+        if (statusCode == 200) {
+            JsonDocument doc;
+            DeserializationError error = deserializeJson(doc, response);
+            
+            if (!error) {
+                daikinEquipmentStatus = doc["equipmentStatus"].as<int>();
+                daikinMode = doc["mode"].as<int>();
+                
+                Serial.printf("Daikin Equipment Status: %d, Mode: %d\n", 
+                    daikinEquipmentStatus, daikinMode);
+                Serial.printf("  Indoor Temp: %.1f, Humidity: %.0f%%\n",
+                    doc["tempIndoor"].as<float>(), doc["humIndoor"].as<float>());
+                Serial.printf("  Heat SP: %.1f, Cool SP: %.1f\n",
+                    doc["heatSetpoint"].as<float>(), doc["coolSetpoint"].as<float>());
+            } else {
+                Serial.printf("Failed to parse Daikin response: %s\n", error.c_str());
+            }
+        } else if (statusCode == 401 || statusCode == 403) {
+            // Token expired or invalid, clear it to force refresh
+            daikinAccessToken = "";
+            Serial.println("Daikin token expired, will refresh on next poll");
+        } else if (statusCode == 429) {
+            Serial.println("Daikin API rate limit hit, backing off");
+        } else {
+            Serial.printf("Daikin API error: %d\n", statusCode);
+        }
+    }
+
+    /**
+     * Refresh Daikin access token
+     */
+    bool refreshDaikinToken() {
+        Serial.println("Refreshing Daikin access token...");
+        
+        WiFiClientSecure client;
+        client.setInsecure();
+        
+        HttpClient http = HttpClient(client, daikinApiHost, 443);
+        http.setTimeout(10000);
+        
+        // Build request body
+        JsonDocument requestDoc;
+        requestDoc["email"] = daikinEmail;
+        requestDoc["integratorToken"] = daikinIntegratorToken;
+        
+        String requestBody;
+        serializeJson(requestDoc, requestBody);
+        
+        http.beginRequest();
+        http.post("/v1/token");
+        http.sendHeader("x-api-key", daikinApiKey);
+        http.sendHeader("Content-Type", "application/json");
+        http.sendHeader("Content-Length", requestBody.length());
+        http.beginBody();
+        http.print(requestBody);
+        http.endRequest();
+        
+        int statusCode = http.responseStatusCode();
+        String response = http.responseBody();
+        
+        Serial.printf("Token refresh response code: %d\n", statusCode);
+        
+        if (statusCode == 200) {
+            JsonDocument doc;
+            DeserializationError error = deserializeJson(doc, response);
+            
+            if (!error) {
+                daikinAccessToken = doc["accessToken"].as<String>();
+                int expiresIn = doc["accessTokenExpiresIn"].as<int>();
+                // Set expiry 5 minutes before actual expiry to be safe
+                daikinTokenExpiresAt = millis() + (expiresIn - 300) * 1000;
+                
+                Serial.printf("Daikin token refreshed, expires in %d seconds\n", expiresIn);
+                return true;
+            } else {
+                Serial.printf("Failed to parse token response: %s\n", error.c_str());
+            }
+        } else {
+            Serial.printf("Token refresh failed with code: %d\n", statusCode);
+            Serial.println(response);
+        }
+        
+        return false;
     }
 
     float mapFloat(float x, float in_min, float in_max, float out_min, float out_max) {

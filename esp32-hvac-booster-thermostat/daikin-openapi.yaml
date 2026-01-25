@@ -1,0 +1,437 @@
+# Daikin ONE Open API Specification
+# Based on official documentation from https://www.daikinone.com/openapi/documentation/index.html
+# Last updated: January 2026
+
+openapi: "3.0.3"
+info:
+  title: Daikin ONE Integrator API
+  description: |
+    RESTful cloud interface to remotely monitor and control Daikin Smart Thermostats.
+    
+    ## Rate Limits
+    - **Polling Interval**: Do not poll at an interval quicker than once every 3 minutes
+    - **Response Delay**: Wait a minimum of 15 seconds for successful changes to be reflected
+    - **Concurrent Requests**: Do not have more than 3 open HTTP requests at any given time
+    - **HTTP 429**: Too Many Requests will be returned if rate limits are exceeded
+    
+    ## Security
+    - Only TLSv1.2 and newer secure connections are supported
+    - API Key and Integrator Token should be kept secure
+  version: "1.0.0"
+  contact:
+    name: Daikin One Support
+    url: https://www.daikinone.com/openapi/index.html
+
+servers:
+  - url: https://integrator-api.daikinskyport.com
+    description: Production Integrator API
+
+security:
+  - ApiKeyAuth: []
+    BearerAuth: []
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: Integrator API Key obtained from developer menu
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: Access token obtained from /v1/token endpoint
+
+  schemas:
+    TokenRequest:
+      type: object
+      required:
+        - email
+        - integratorToken
+      properties:
+        email:
+          type: string
+          description: User email (case sensitive)
+        integratorToken:
+          type: string
+          description: Integrator token from SkyportHome app
+
+    TokenResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          description: Bearer token for API authorization
+        accessTokenExpiresIn:
+          type: integer
+          description: Token expiration time in seconds
+        tokenType:
+          type: string
+          enum: [Bearer]
+          description: Token type
+
+    Location:
+      type: object
+      properties:
+        locationName:
+          type: string
+          description: Name of the location
+        devices:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceSummary'
+
+    DeviceSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Thermostat ID used for other endpoints
+        name:
+          type: string
+          description: Thermostat name
+        model:
+          type: string
+          description: Thermostat model
+        firmwareVersion:
+          type: string
+          description: Thermostat firmware version
+
+    ThermostatInfo:
+      type: object
+      properties:
+        equipmentStatus:
+          type: integer
+          description: |
+            HVAC equipment status:
+            - 1: cooling
+            - 2: overcool for dehumidification
+            - 3: heating
+            - 4: fan only (blower running, no heat/cool)
+            - 5: idle
+        mode:
+          type: integer
+          description: |
+            Thermostat mode:
+            - 0: off
+            - 1: heat
+            - 2: cool
+            - 3: auto
+            - 4: emergency heat
+        modeLimit:
+          type: integer
+          description: |
+            Thermostat mode limits:
+            - 0: none
+            - 1: all
+            - 2: heat only
+            - 3: cool only
+        modeEmHeatAvailable:
+          type: integer
+          description: |
+            Emergency heat availability:
+            - 0: not available
+            - 1: available
+        fan:
+          type: integer
+          description: |
+            System fan:
+            - 0: auto
+            - 1: on
+        fanCirculate:
+          type: integer
+          description: |
+            Fan circulation mode (Unitary only):
+            - 0: off
+            - 1: always on
+            - 2: on a schedule
+        fanCirculateSpeed:
+          type: integer
+          description: |
+            Fan circulation speed (Unitary only):
+            - 0: low
+            - 1: medium
+            - 2: high
+        heatSetpoint:
+          type: number
+          format: float
+          description: Heating setpoint in Celsius (0.1 degree increments)
+        coolSetpoint:
+          type: number
+          format: float
+          description: Cooling setpoint in Celsius (0.1 degree increments)
+        setpointDelta:
+          type: number
+          format: float
+          description: Minimum temperature delta in 0.5 degree Celsius increments
+        setpointMinimum:
+          type: number
+          format: float
+          description: Minimum temperature threshold in Celsius
+        setpointMaximum:
+          type: number
+          format: float
+          description: Maximum temperature threshold in Celsius
+        tempIndoor:
+          type: number
+          format: float
+          description: Current indoor temperature in Celsius
+        humIndoor:
+          type: number
+          format: float
+          description: Current indoor humidity percentage
+        tempOutdoor:
+          type: number
+          format: float
+          description: Current outdoor temperature in Celsius
+        humOutdoor:
+          type: number
+          format: float
+          description: Current outdoor humidity percentage
+        scheduleEnabled:
+          type: boolean
+          description: Whether schedule operation is enabled
+        geofencingEnabled:
+          type: boolean
+          description: Whether geofencing is enabled
+
+    ModeSetpointUpdate:
+      type: object
+      required:
+        - mode
+        - heatSetpoint
+        - coolSetpoint
+      properties:
+        mode:
+          type: integer
+          description: |
+            Thermostat mode:
+            - 0: off
+            - 1: heat
+            - 2: cool
+            - 3: auto
+            - 4: emergency heat
+        heatSetpoint:
+          type: number
+          format: float
+          description: Heating setpoint in Celsius
+        coolSetpoint:
+          type: number
+          format: float
+          description: Cooling setpoint in Celsius
+
+    ScheduleUpdate:
+      type: object
+      required:
+        - scheduleEnabled
+      properties:
+        scheduleEnabled:
+          type: boolean
+          description: Enable or disable schedule operation
+
+    FanSettingsUpdate:
+      type: object
+      required:
+        - fanCirculate
+        - fanCirculateSpeed
+      properties:
+        fanCirculate:
+          type: integer
+          description: |
+            Fan circulation mode:
+            - 0: off
+            - 1: always on
+            - 2: on a schedule
+        fanCirculateSpeed:
+          type: integer
+          description: |
+            Fan circulation speed:
+            - 0: low
+            - 1: medium
+            - 2: high
+
+    SuccessResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Success message
+
+    ErrorResponse:
+      type: object
+      properties:
+        messages:
+          type: string
+          description: |
+            Error description. Possible values:
+            - NotAuthorizedException: Authentication error
+            - Invalid request body: Request body has malformed data
+            - DeviceOfflineException: Device is currently offline
+
+paths:
+  /v1/token:
+    post:
+      summary: Get Authentication Token
+      description: |
+        Request an access token using email and integrator token.
+        This endpoint does not require the Authorization header.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+      responses:
+        '200':
+          description: Token successfully generated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden - Invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/devices:
+    get:
+      summary: Get Thermostat List
+      description: |
+        Retrieves the list of locations and thermostats in the account.
+        Each location contains the location name and a list of thermostats.
+      responses:
+        '200':
+          description: List of locations and devices
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Location'
+        '401':
+          description: Unauthorized - Invalid access token
+        '403':
+          description: Forbidden - Invalid API key
+
+  /v1/devices/{deviceId}:
+    get:
+      summary: Get Thermostat Information
+      description: |
+        Retrieves the thermostat configuration and state values.
+        This is a light-weight method that can be polled periodically.
+        
+        **Rate Limit**: Do not poll more frequently than once every 3 minutes.
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Thermostat device ID
+      responses:
+        '200':
+          description: Thermostat information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThermostatInfo'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too Many Requests - Rate limit exceeded
+
+  /v1/devices/{deviceId}/msp:
+    put:
+      summary: Update Mode and Setpoints
+      description: |
+        Changes the thermostat operating mode, heat and cool setpoints.
+        All fields are required. Heat setpoint must be lower than cool setpoint
+        by setpoint delta. Successful requests will turn off schedule and away state.
+        
+        **Note**: Wait at least 15 seconds for changes to be reflected.
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModeSetpointUpdate'
+      responses:
+        '200':
+          description: Update successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          description: Bad request
+        '429':
+          description: Too Many Requests
+
+  /v1/devices/{deviceId}/schedule:
+    put:
+      summary: Update Schedule Configuration
+      description: |
+        Enables or disables the time period scheduling feature.
+        Away state takes priority over schedule.
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleUpdate'
+      responses:
+        '200':
+          description: Update successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+
+  /v1/devices/{deviceId}/fan:
+    put:
+      summary: Update Fan Settings (Unitary Only)
+      description: |
+        Sets the fan circulate mode and speed.
+        VRV and Mini Split equipment types do not support fan circulation speed.
+        VRV(P1P2) and Single/Multi-Split(S21) do not support fan circulation mode.
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FanSettingsUpdate'
+      responses:
+        '200':
+          description: Update successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
