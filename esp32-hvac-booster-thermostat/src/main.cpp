@@ -6,12 +6,12 @@ void setup() {
   Serial.begin(115200);
   Serial.printf("\n\nThis is the thermostat with MAC Address = %s\n",WiFi.macAddress().c_str());
   
-  homeSpan.begin(Category::Thermostats,"JP Thermostat");
+  homeSpan.begin(Category::Thermostats,"Main Bedroom Thermostat");
 
   new SpanAccessory();
     new Service::AccessoryInformation();
       new Characteristic::Identify();
-      new Characteristic::Name("JP Thermostat");
+      new Characteristic::Name("Main Bedroom Thermostat");
     new DEV_Thermostat();
 
   homeSpan.setLogLevel(0);

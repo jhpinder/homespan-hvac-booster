@@ -28,7 +28,9 @@ struct DEV_Thermostat : Service::Thermostat {
 
     uint32_t calibrateTime = 0;
     const float increment = (float) 5 / (float) 9;
-    const char* fanControllerMacAddress = "C8:2E:18:26:AE:84";
+    // const char* fanControllerMacAddress = "08:A6:F7:BC:77:94"; // Erin office
+    const char* fanControllerMacAddress = "08:A6:F7:BC:55:A4"; // James office
+    // const char* fanControllerMacAddress = "C8:2E:18:25:4C:5C"; // Main bedroom
     SpanPoint *fanController;
 
     const char* configServerName = "studio-mac-mini.local";
@@ -55,9 +57,9 @@ struct DEV_Thermostat : Service::Thermostat {
     uint16_t tempSensorPin = GPIO_NUM_25;
     unsigned long tempDelay = 5000;
     unsigned long lastTempReadTime;
-    float maxCoolingTempDelta = 2.5;
+    float maxCoolingTempDelta = 6.8;
     float maxHeatingTempDelta = 5.0;
-    long minimumFanSpeed = 15;
+    long minimumFanSpeed = 14;
 
     float mockTemp = (float) 10;
     float mockTempIncrement = (float) 5 / (float) 9;
