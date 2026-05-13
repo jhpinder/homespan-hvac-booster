@@ -270,3 +270,152 @@ This table shows all possible combinations and the resulting booster behavior:
 | HEATING (idle) | OFF (0) | HEATING (1) |
 | COOLING (active) | COOLING (2) | COOLING (2) |
 | COOLING (fan only) | COOLING (2) | COOLING (2) |
+
+---
+
+## Setpoint Override System
+
+When the local thermostat detects a significant temperature difference from the Daikin's setpoints, it can temporarily override the Daikin's setpoints to trigger conditioning.
+
+### Overview
+
+The problem: Upstairs rooms may be significantly hotter/colder than the main floor where the Daikin thermostat is located. The Daikin may not be calling for conditioning even though upstairs needs it.
+
+The solution: When local temperature differs significantly from Daikin setpoints, temporarily override the Daikin's setpoints to trigger conditioning, then reset to schedule after 15 minutes.
+
+### Configuration Parameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `overrideTriggerDelta` | 1.5°C | How much local temp must differ from setpoint to trigger override |
+| `overrideSetpointOffset` | 0.5°C | How much below/above current temp to set new setpoint |
+| `overrideDuration` | 15 minutes | How long override lasts before resetting to schedule |
+| `overrideCheckInterval` | 1 minute | How often to check if override is needed |
+
+### Override Logic
+
+#### Cooling Override Trigger
+When ALL of these conditions are true:
+1. Daikin mode is COOL or AUTO
+2. Daikin is NOT actively cooling (equipmentStatus ≠ 1 or 2)
+3. Local temperature > Daikin coolSetpoint + overrideTriggerDelta
+4. No peer thermostat has an active override
+
+**Action**: Lower coolSetpoint to (daikinTempIndoor - overrideSetpointOffset)
+- Uses Daikin's indoor temp so the Daikin will actually trigger cooling
+
+#### Heating Override Trigger
+When ALL of these conditions are true:
+1. Daikin mode is HEAT, AUTO, or EMHEAT
+2. Daikin is NOT actively heating (equipmentStatus ≠ 3)
+3. Local temperature < Daikin heatSetpoint - overrideTriggerDelta
+4. No peer thermostat has an active override
+
+**Action**: Raise heatSetpoint to (daikinTempIndoor + overrideSetpointOffset)
+- Uses Daikin's indoor temp so the Daikin will actually trigger heating
+
+### Override State Machine
+
+```
+┌─────────────────┐
+│  Normal Mode    │
+│  (monitoring)   │
+└────────┬────────┘
+         │ Local temp differs significantly
+         │ AND no peer override active
+         │ AND Daikin not conditioning
+         ▼
+┌─────────────────┐
+│ Override Active │──► Disable Daikin schedule
+│ (15 min timer)  │    Update setpoints via API
+│                 │    Broadcast to peers
+└────────┬────────┘
+         │ Timer expires (15 min)
+         ▼
+┌─────────────────┐
+│ Reset to        │──► Re-enable Daikin schedule
+│ Schedule        │    Broadcast override cleared
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────┐
+│  Normal Mode    │
+└─────────────────┘
+```
+
+### Multi-Thermostat Coordination
+
+Multiple zone thermostats coordinate via ESP-NOW (SpanPoint) to prevent conflicting override attempts.
+
+#### SpanPoint Message Format
+
+```cpp
+struct OverrideMessage {
+    uint8_t thermostatId;      // 1-3, identifies which thermostat
+    uint8_t overrideType;      // 0=cleared, 1=cooling, 2=heating
+    uint16_t expiresInSeconds; // Time until override expires
+};
+```
+
+#### Coordination Rules
+
+1. **Before starting override**: Check if any peer has an active override
+2. **When starting override**: Broadcast message to all peers with expiry time
+3. **When override expires**: Broadcast cleared message (overrideType=0)
+4. **Receiving messages**: Update local tracking of peer override states
+
+#### Peer Thermostat MAC Addresses
+
+| ID | Location | MAC Address |
+|----|----------|-------------|
+| 1 | Erin Office | 08:A6:F7:BC:77:94 |
+| 2 | James Office | 08:A6:F7:BC:55:A4 |
+| 3 | Main Bedroom | C8:2E:18:25:4C:5C |
+
+### Override Behavior Table
+
+| Local Temp vs Setpoint | Daikin Status | Peer Override? | Action |
+|------------------------|---------------|----------------|--------|
+| Hot (+1.5°C above cool SP) | Not cooling | No | Lower cool setpoint |
+| Hot (+1.5°C above cool SP) | Not cooling | Yes | Wait for peer |
+| Hot (+1.5°C above cool SP) | Cooling | - | No action needed |
+| Cold (-1.5°C below heat SP) | Not heating | No | Raise heat setpoint |
+| Cold (-1.5°C below heat SP) | Not heating | Yes | Wait for peer |
+| Cold (-1.5°C below heat SP) | Heating | - | No action needed |
+| Within comfort range | Any | - | No action |
+
+### API Calls During Override
+
+| Phase | API Call | Purpose |
+|-------|----------|---------|
+| Start Override | PUT /v1/devices/{id}/msp | Set new heat/cool setpoints |
+| Start Override | PUT /v1/devices/{id}/schedule | Disable schedule |
+| End Override | PUT /v1/devices/{id}/schedule | Re-enable schedule |
+
+### Example Scenario
+
+1. **Initial State**:
+   - Daikin coolSetpoint: 24°C
+   - Daikin equipmentStatus: 5 (idle)
+   - Upstairs local temp: 26°C
+
+2. **Detection** (every 1 minute):
+   - Local temp (26°C) > coolSetpoint (24°C) + trigger (1.5°C) = 25.5°C ✓
+   - Check: Daikin not cooling ✓
+   - Check: No peer override active ✓
+
+3. **Override Triggered**:
+   - New coolSetpoint = daikinTempIndoor (24.5°C) - 0.5°C = 24.0°C
+   - API: Disable schedule
+   - API: Set coolSetpoint to 24.0°C
+   - Broadcast to peers: {id=2, type=1, expires=900}
+   - Start 15-minute timer
+
+4. **Result**:
+   - Daikin sees indoor temp 24.5°C > coolSetpoint 24.0°C
+   - Daikin starts cooling ✓
+
+5. **After 15 minutes**:
+   - API: Re-enable schedule
+   - Broadcast: {id=2, type=0, expires=0}
+   - Return to normal monitoring

@@ -49,20 +49,20 @@ The ESP32 is a `HomeSpan` `SpanPoint` node and receives a float from the thermos
 
 ### Erin's Office
 #### MAC Addresses:
-- Thermostat: `C8:2E:18:26:BE:00`
+- Thermostat: `08:A6:F7:BC:77:94`
 - Fan controller: `C8:2E:18:26:AE:84`
 
 ---
 ### James' Office
 #### MAC Addresses:
-- Thermostat:
-- Fan controller:
+- Thermostat: `CC:DB:A7:3D:A8:78`
+- Fan controller: `08:A6:F7:BC:55:A4`
 
 ---
 ### Main Bedroom
 #### MAC Addresses:
-- Thermostat:
-- Fan controller:
+- Thermostat: `2C:BC:BB:0C:0F:64`
+- Fan controller: `C8:2E:18:25:4C:5C`
 
 ---
 ### Guest Bedroom
