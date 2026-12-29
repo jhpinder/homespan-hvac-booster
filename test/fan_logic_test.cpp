@@ -7,8 +7,7 @@ using namespace booster;
 static int failed = 0, passed = 0;
 #define CHECK(what) do { if (what) passed++; else { failed++; printf("FAILED line %d: %s\n", __LINE__, #what); } } while (0)
 
-static Decision step(const Config &c, State &s, Mode mode, float room, float target, float supply) { return decide(c, s, {mode, target, target, target}, room, supply); }
-static Decision once(Mode mode, float room, float target, float supply, Config c = {}) { State s; return step(c, s, mode, room, target, supply); }
+static Decision once(Mode mode, float room, float target, float supply, Config c = {}) { State s; return decide(c, s, mode, room, target, supply); }
 
 int main() {
     // Winter, furnace not heating yet: supply 66, room 68. No cold air upstairs, in Heat or in Auto.
@@ -32,50 +31,29 @@ int main() {
         CHECK(once(m, 74, 68, 90).speed == 0);  // heat meant for the rest of the house
     }
 
-    { // Auto leaves the room alone inside its range, and once started carries on a little way in
-        Config c; State s; const Want w{Mode::Auto, 50, 68, 72};
-        CHECK(decide(c, s, w, 68, 110).why == Why::Satisfied);
-        CHECK(decide(c, s, w, 72, 60).why == Why::Satisfied);
-        CHECK(decide(c, s, w, 67.8f, 110).action == Mode::Heat);
-        CHECK(decide(c, s, w, 68.8f, 110).speed == c.minSpeed);
-        CHECK(decide(c, s, w, 69, 110).speed == 0);
-        CHECK(decide(c, s, w, 68.2f, 110).speed == 0);
-        CHECK(decide(c, s, w, 72.2f, 60).action == Mode::Cool);
-        CHECK(decide(c, s, w, 71.2f, 60).action == Mode::Cool);
-        CHECK(decide(c, s, w, 71, 60).speed == 0);
-        CHECK(decide(c, s, w, 67, 66).why == Why::Waiting);
-        CHECK(decide(c, s, w, 66, 70).why == Why::Limited);
-    }
-    { // The tightest range: it stops in the middle, so heating never leads to cooling
-        Config c; State s; const Want w{Mode::Auto, 50, 70, 70.5f};
-        CHECK(decide(c, s, w, 69.9f, 110).action == Mode::Heat);
-        CHECK(decide(c, s, w, 70.2f, 110).action == Mode::Heat);
-        CHECK(decide(c, s, w, 70.3f, 110).speed == 0);
-        CHECK(decide(c, s, w, 70.1f, 110).speed == 0);
-        CHECK(decide(c, s, w, 70.6f, 60).action == Mode::Cool);
-        CHECK(decide(c, s, w, 70.2f, 60).speed == 0);
-        CHECK(decide(c, s, w, 71, 60).action == Mode::Cool);
-        CHECK(decide(c, s, w, 69, 110).action == Mode::Heat);  // straight from one to the other
-    }
-    { // The wrong way round is taken as the right way round
-        Config c; State s; const Want w{Mode::Auto, 50, 72, 68};
-        CHECK(decide(c, s, w, 70, 110).why == Why::Satisfied);
-        CHECK(decide(c, s, w, 67, 110).action == Mode::Heat);
+    { // Auto starts half a degree away, carries on to the set temperature, and doesn't then turn round
+        Config c; State s;
+        CHECK(decide(c, s, Mode::Auto, 71.6f, 72, 110).why == Why::Satisfied);
+        CHECK(decide(c, s, Mode::Auto, 71.5f, 72, 110).speed > 0);
+        CHECK(decide(c, s, Mode::Auto, 71.8f, 72, 110).speed > 0);
+        CHECK(decide(c, s, Mode::Auto, 72, 72, 110).speed == 0);
+        CHECK(decide(c, s, Mode::Auto, 72.4f, 72, 60).speed == 0);
+        CHECK(decide(c, s, Mode::Auto, 72.5f, 72, 60).action == Mode::Cool);
     }
     { // No flicking on and off at 2 degrees
         Config c; State s;
-        CHECK(step(c, s, Mode::Heat, 68, 72, 69.8f).speed == 0);
-        CHECK(step(c, s, Mode::Heat, 68, 72, 70).speed > 0);
-        CHECK(step(c, s, Mode::Heat, 68, 72, 69.6f).speed > 0);
-        CHECK(step(c, s, Mode::Heat, 68, 72, 69.4f).speed == 0);
-        CHECK(step(c, s, Mode::Heat, 68, 72, 69.8f).speed == 0);
+        CHECK(decide(c, s, Mode::Heat, 68, 72, 69.8f).speed == 0);
+        CHECK(decide(c, s, Mode::Heat, 68, 72, 70).speed > 0);
+        CHECK(decide(c, s, Mode::Heat, 68, 72, 69.6f).speed > 0);
+        CHECK(decide(c, s, Mode::Heat, 68, 72, 69.4f).speed == 0);
+        CHECK(decide(c, s, Mode::Heat, 68, 72, 69.8f).speed == 0);
     }
     { // Nor between quiet and loud at 4. At 4 or less it is always quiet.
         Config c; State s;
-        CHECK(step(c, s, Mode::Heat, 64, 72, 68.3f).speed == 25);
-        CHECK(step(c, s, Mode::Heat, 64, 72, 69).speed > 25);
-        CHECK(step(c, s, Mode::Heat, 64, 72, 68.2f).speed > 25);
-        CHECK(step(c, s, Mode::Heat, 64, 72, 68).speed == 25);
+        CHECK(decide(c, s, Mode::Heat, 64, 72, 68.3f).speed == 25);
+        CHECK(decide(c, s, Mode::Heat, 64, 72, 69).speed > 25);
+        CHECK(decide(c, s, Mode::Heat, 64, 72, 68.2f).speed > 25);
+        CHECK(decide(c, s, Mode::Heat, 64, 72, 68).speed == 25);
     }
 
     // Without a supply reading, Auto waits, and Heat and Cool do what they always did.

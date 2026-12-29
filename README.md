@@ -22,7 +22,7 @@ Every rule is in `lib/BoosterCommon/src/fan_logic.h`, and `test/run.sh` checks i
 - The fan starts only when the supply air is at least **2 °F** warmer (heating) or cooler (cooling) than the room. So with 66 °F in the duct and 68 °F in the room, it waits for the furnace.
 - Until the difference is more than **4 °F**, it is held to **25%**, so it isn't loud for little gain.
 - Beyond that it goes faster the further the room is from the set temperature.
-- **Auto** has a low and a high temperature, as little as half a degree apart. It heats below the one and cools above the other, and once started carries on a little way into the range (1 °F, but never past the middle).
+- **Auto** heats or cools, whichever the room needs, from half a degree (F) away until it reaches the set temperature.
 - If the supply air isn't known, Auto keeps the fan off. Heat and Cool go by room temperature alone.
 
 All of it can be set for each room at **booster-fans.jhpinder.com** (its code is a project of its own, `booster-fans`).
@@ -39,7 +39,7 @@ All of it can be set for each room at **booster-fans.jhpinder.com** (its code is
 
 The thermostat is based on the HomeSpan library for the ESP32. This enables the thermostat to connect to HomeKit for automation and remote access. Using the DHT22/AM2302 is optimal due to its simplicity as well as its inclusion of a humidity sensor in addition to a temperature sensor.
 
-The display dims after 30 seconds of no button presses. It shows the room's temperature, the set temperature (in Auto, both of them), the mode, and what the fan does: its speed, `wait` (for useful supply air), `ok` (the room is where it should be) or `??` (a sensor isn't heard).
+The display dims after 30 seconds of no button presses. It shows the room's temperature, the set temperature, the mode, and what the fan does: its speed, `wait` (for useful supply air), `ok` (the room is where it should be) or `??` (a sensor isn't heard).
 
 All thermostats run the same firmware. Each finds its room, name and fan controller by its own MAC address, in `lib/BoosterCommon/src/rooms.h`. To try another fan controller without a new build, type `@F AA:BB:CC:DD:EE:FF` in the serial monitor.
 

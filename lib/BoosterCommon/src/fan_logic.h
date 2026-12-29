@@ -40,7 +40,7 @@ struct Config {
     float maxSpeed = 100;    // %
     float coolSpan = 12;     // this far above the set temperature, cooling runs at full speed
     float heatSpan = 9;      // this far below the set temperature, heating runs at full speed
-    float autoBand = 1;      // once started, Auto carries on this far into its range, but never past the middle
+    float autoBand = 0.5f;      // how far from the set temperature the room may drift before Auto does something
     float roomOffset = 0;    // added to the room sensor's reading
 };
 
@@ -49,13 +49,6 @@ struct State {
     Mode direction = Mode::Off;  // what Auto is doing now: Heat, Cool, or Off
     bool open = false;           // the supply air is useful
     bool limited = true;
-};
-
-// What the people in the room asked for
-struct Want {
-    Mode mode;
-    float target;     // for Heat and Cool
-    float low, high;  // for Auto: it heats below the one and cools above the other
 };
 
 struct Decision {
@@ -69,22 +62,20 @@ constexpr float SLACK = 0.5f;
 inline float clampTo(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 // supply is NAN when it isn't known
-inline Decision decide(const Config &c, State &s, const Want &asked, float room, float supply) {
-    const Mode mode = asked.mode;
+inline Decision decide(const Config &c, State &s, Mode mode, float room, float target, float supply) {
     auto off = [&](Why why) { s.open = false; s.limited = true; return Decision{0, Mode::Off, why}; };
 
     if (mode == Mode::Off) { s.direction = Mode::Off; return off(Why::Off); }
     if (std::isnan(room)) return off(Why::NoReading);
 
+    const float above = room - target;
     Mode want = mode;
-    float target = asked.target;
     if (mode == Mode::Auto) {
-        const float low = std::fmin(asked.low, asked.high), high = std::fmax(asked.low, asked.high), middle = (low + high) / 2;
-        if (s.direction == Mode::Heat && room >= std::fmin(low + c.autoBand, middle)) s.direction = Mode::Off;
-        if (s.direction == Mode::Cool && room <= std::fmax(high - c.autoBand, middle)) s.direction = Mode::Off;
-        if (room < low) s.direction = Mode::Heat;
-        else if (room > high) s.direction = Mode::Cool;
-        target = s.direction == Mode::Heat ? low : high;
+        if ((s.direction == Mode::Cool && above <= 0) || (s.direction == Mode::Heat && above >= 0)) s.direction = Mode::Off;
+        if (s.direction == Mode::Off) {
+            if (above > 0 && above >= c.autoBand) s.direction = Mode::Cool;
+            else if (above < 0 && -above >= c.autoBand) s.direction = Mode::Heat;
+        }
         if (s.direction == Mode::Off) return off(Why::Satisfied);
         if (std::isnan(supply)) return off(Why::NoSupply);
         want = s.direction;
@@ -92,7 +83,6 @@ inline Decision decide(const Config &c, State &s, const Want &asked, float room,
         s.direction = mode;
     }
 
-    const float above = room - target;
     // Further from the set temperature is faster. Cooling never drops below the minimum; heating fades out once the
     // room is warm enough. Both are how the thermostats always worked.
     const bool cooling = want == Mode::Cool;

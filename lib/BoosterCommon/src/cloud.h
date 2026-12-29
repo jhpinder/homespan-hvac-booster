@@ -16,7 +16,6 @@ struct Wish {
     uint32_t id = 0;
     int mode = -1;       // as in Mode, or -1 for no change
     float target = NAN;  // °F, or NAN for no change
-    float low = NAN, high = NAN;  // the same, for Auto
 };
 
 class Cloud {

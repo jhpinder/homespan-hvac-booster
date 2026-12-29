@@ -62,8 +62,6 @@ struct DEV_Thermostat : Service::Thermostat
     SpanCharacteristic *thisTargetHeatingCoolingState;
     SpanCharacteristic *thisCurrentTemperature;
     SpanCharacteristic *thisTargetTemperature;
-    SpanCharacteristic *lowTemperature;  // for Auto: it heats below this
-    SpanCharacteristic *highTemperature; // and cools above this
     SpanCharacteristic *thisTemperatureDisplayUnits;
     SpanCharacteristic *thisCurrentRelativeHumidity;
 
@@ -173,10 +171,6 @@ struct DEV_Thermostat : Service::Thermostat
     float boosterSpeed = 0;
 #endif
 
-    // What Auto can be set to, in °C
-    static constexpr float AUTO_MIN = 10, AUTO_MAX = 35;
-    static float toAutoRange(float celsius) { return celsius < AUTO_MIN ? AUTO_MIN : celsius > AUTO_MAX ? AUTO_MAX : celsius; }
-
     // fanMac may be null: then it works as a thermostat, but has no fan to talk to
     DEV_Thermostat(booster::Cloud &cloud, const char *fanMac) : cloud(cloud)
     {
@@ -186,13 +180,6 @@ struct DEV_Thermostat : Service::Thermostat
         thisTargetTemperature = new Characteristic::TargetTemperature(22.222, true);
         thisTemperatureDisplayUnits = new Characteristic::TemperatureDisplayUnits();
         thisCurrentRelativeHumidity = new Characteristic::CurrentRelativeHumidity();
-        // The Home app offers Auto only to thermostats with both of these. They come last, so the others keep their numbers.
-        // A thermostat that never had them starts half a degree (F) to each side of its set temperature.
-        const float set = thisTargetTemperature->getVal<float>();
-        lowTemperature = new Characteristic::HeatingThresholdTemperature(toAutoRange(set - 0.5f / 1.8f), true);
-        highTemperature = new Characteristic::CoolingThresholdTemperature(toAutoRange(set + 0.5f / 1.8f), true);
-        lowTemperature->setRange(AUTO_MIN, AUTO_MAX);
-        highTemperature->setRange(AUTO_MIN, AUTO_MAX);
 
         if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C))
         {
@@ -261,10 +248,6 @@ struct DEV_Thermostat : Service::Thermostat
             }
             if (!isnan(wish.target))
                 thisTargetTemperature->setVal<float>(constrain((wish.target - 32) / 1.8f, 10.0f, 38.0f));
-            if (!isnan(wish.low))
-                lowTemperature->setVal<float>(toAutoRange((wish.low - 32) / 1.8f));
-            if (!isnan(wish.high))
-                highTemperature->setVal<float>(toAutoRange((wish.high - 32) / 1.8f));
             prevDimMillis = millis();
             sendFanSpeed();
             cloud.wishGranted(wish.id);
@@ -319,29 +302,6 @@ struct DEV_Thermostat : Service::Thermostat
         return true;
     }
 
-    // From the buttons. Auto keeps its range, and moves it.
-    void changeTemperature(float by)
-    {
-        if (thisTargetHeatingCoolingState->getVal() == AUTO)
-        {
-            const float low = lowTemperature->getVal<float>() + by, high = highTemperature->getVal<float>() + by;
-            if (min(low, high) < AUTO_MIN || max(low, high) > AUTO_MAX)
-                return;
-            lowTemperature->setVal<float>(low);
-            highTemperature->setVal<float>(high);
-        }
-        else
-            thisTargetTemperature->setVal<float>(constrain(thisTargetTemperature->getVal<float>() + by, 10.0f, 38.0f));
-        Serial.println(by > 0 ? "Up button pressed" : "Down button pressed");
-    }
-
-    // In °F to the nearest half, such as 69.5
-    static String halves(float celsius)
-    {
-        const float f = round(booster::toF(celsius) * 2) / 2;
-        return String(f, f == floorf(f) ? 0 : 1);
-    }
-
     void readSwitches()
     {
         int readValue = digitalRead(modePin);
@@ -372,7 +332,9 @@ struct DEV_Thermostat : Service::Thermostat
         {
             if (!prevUpState)
             {
-                changeTemperature(increment);
+                float newTemp = min(thisTargetTemperature->getVal<float>() + increment, 38.0f);
+                thisTargetTemperature->setVal<float>(newTemp);
+                Serial.printf("Up button pressed, new temp: %f\n", newTemp);
             }
             prevDimMillis = millis();
             prevUpState = true;
@@ -388,7 +350,9 @@ struct DEV_Thermostat : Service::Thermostat
         {
             if (!prevDownState)
             {
-                changeTemperature(-increment);
+                float newTemp = max(thisTargetTemperature->getVal<float>() - increment, 10.0f);
+                Serial.printf("Down button pressed, new temp: %f\n", newTemp);
+                thisTargetTemperature->setVal<float>(newTemp);
             }
             prevDimMillis = millis();
             prevDownState = true;
@@ -452,19 +416,11 @@ struct DEV_Thermostat : Service::Thermostat
             display.setCursor(74, 4);
             display.setTextSize(1);
             display.print(statusLine());
-            if (thisTargetHeatingCoolingState->getVal() == AUTO)
-            {
-                display.setCursor(74, 20);
-                display.print(halves(lowTemperature->getVal<float>()) + "-" + halves(highTemperature->getVal<float>()));
-            }
-            else
-            {
-                display.setTextSize(2);
-                display.setCursor(90, 16);
-                display.print(setTemp);
-                display.setTextSize(1);
-                display.print(F("o"));
-            }
+            display.setTextSize(2);
+            display.setCursor(90, 16);
+            display.print(setTemp);
+            display.setTextSize(1);
+            display.print(F("o"));
         }
 
         display.dim(millis() - prevDimMillis > dimTimeout);
@@ -526,7 +482,6 @@ struct DEV_Thermostat : Service::Thermostat
     {
         float toSend;
         const float targetTemp = booster::toF(thisTargetTemperature->getVal<float>());
-        const float low = booster::toF(lowTemperature->getVal<float>()), high = booster::toF(highTemperature->getVal<float>());
 
         // Straight from the sensor, or by way of the website
         supplyTemp = supplyAir.reading();
@@ -537,19 +492,19 @@ struct DEV_Thermostat : Service::Thermostat
         // Use Daikin-aware fan control logic
         toSend = calculateDaikinAwareFanSpeed();
 #else
-        fan = booster::decide(config, fanState, {(booster::Mode)thisTargetHeatingCoolingState->getVal(), targetTemp, low, high}, roomTemp, supplyTemp);
+        fan = booster::decide(config, fanState, (booster::Mode)thisTargetHeatingCoolingState->getVal(), roomTemp, targetTemp, supplyTemp);
         toSend = fan.speed;
         if (thisCurrentHeatingCoolingState->getVal() != (int)fan.action)
             thisCurrentHeatingCoolingState->setVal((int)fan.action);
 #endif
 
         const boolean success = fanController && fanController->send(&toSend);
-        Serial.printf("Room %.1fF, set %.1fF, Auto %.1f-%.1fF, supply %.1fF: fan %.0f%% (%s)%s\n", roomTemp, targetTemp, low, high, supplyTemp, toSend,
+        Serial.printf("Room %.1fF, set %.1fF, supply %.1fF: fan %.0f%% (%s)%s\n", roomTemp, targetTemp, supplyTemp, toSend,
                       booster::whyName(fan.why), success ? "" : fanController ? ", but the fan controller didn't answer" : ", but it has no fan controller");
 
         char json[240];
-        int n = snprintf(json, sizeof json, "{\"mode\":%d,\"target\":%.1f,\"low\":%.1f,\"high\":%.1f,\"humidity\":%.1f,\"speed\":%.0f,\"action\":%d,\"why\":\"%s\",\"fan\":%s",
-                         thisTargetHeatingCoolingState->getVal(), targetTemp, low, high, thisCurrentRelativeHumidity->getVal<float>(), toSend,
+        int n = snprintf(json, sizeof json, "{\"mode\":%d,\"target\":%.1f,\"humidity\":%.1f,\"speed\":%.0f,\"action\":%d,\"why\":\"%s\",\"fan\":%s",
+                         thisTargetHeatingCoolingState->getVal(), targetTemp, thisCurrentRelativeHumidity->getVal<float>(), toSend,
                          (int)fan.action, booster::whyName(fan.why), success ? "true" : "false");
         if (!isnan(roomTemp))
             n += snprintf(json + n, sizeof json - n, ",\"room\":%.1f", roomTemp);

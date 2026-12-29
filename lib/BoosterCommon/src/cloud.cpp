@@ -171,10 +171,7 @@ bool Cloud::checkIn() {
         if (asked && asked != wish.id) {
             wish.id = asked;
             wish.mode = got["set"]["mode"] | -1;
-            const auto number = [&](const char *name) { return got["set"][name].is<float>() ? got["set"][name].as<float>() : NAN; };
-            wish.target = number("target");
-            wish.low = number("low");
-            wish.high = number("high");
+            wish.target = got["set"]["target"].is<float>() ? got["set"]["target"].as<float>() : NAN;
             wishWaiting = true;
         }
     }
