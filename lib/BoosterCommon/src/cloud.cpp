@@ -24,7 +24,7 @@ static const Field FIELDS[] = {
     {"limitedMax", &Config::limitedMax, 0, 100}, {"minSpeed", &Config::minSpeed, 0, 50},
     {"maxSpeed", &Config::maxSpeed, 10, 100},    {"coolSpan", &Config::coolSpan, 1, 30},
     {"heatSpan", &Config::heatSpan, 1, 30},      {"autoBand", &Config::autoBand, 0, 5},
-    {"roomOffset", &Config::roomOffset, -10, 10},
+    {"roomOffset", &Config::roomOffset, -10, 10}, {"stopDrop", &Config::stopDrop, 0, 10},
 };
 
 static void readConfig(JsonVariantConst from, Config &to) {

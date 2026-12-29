@@ -82,6 +82,8 @@ Also needed: 1/2" EMT (steel conduit), seven #8 x 1/2" sheet-metal screws, four 
 
 It measures every 5 seconds and broadcasts the temperature on the Wi-Fi network (UDP port 47261), where the thermostats listen. That needs neither the internet nor the website. If a thermostat doesn't hear it, it uses the reading that the website passes on, up to a few minutes old. It is also a temperature and humidity sensor in the Home app.
 
+One sensor serves every room, and its duct stays warm long after the furnace has stopped, while the other rooms' ducts may already carry cold air. So each thermostat follows the reading, and stops its fan once it has come back 1.5 °F from its warmest (or its coolest, for the AC). The fan may run again when the reading turns round by 1 °F, or holds still for 5 minutes, as it does when a furnace only turns down. The 1.5 °F is a setting on the website.
+
 ## Building and updating
 
 Copy `secrets.example.h` to `secrets.h` and fill it in. Then, in `esp32-hvac-booster-thermostat` or `esp32-hvac-booster-supply-sensor`:

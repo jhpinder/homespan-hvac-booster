@@ -71,6 +71,48 @@ int main() {
     { Config c; c.autoBand = 0; CHECK(once(Mode::Auto, 72, 72, 60, c).speed == 0); }
     { Config c; c.heatSpan = 0; CHECK(once(Mode::Heat, 68, 72, 110, c).speed == 100); }
 
+    // The furnace stops. One sensor serves every room, and its duct stays warm for a long time.
+    {
+        Config c; State s; uint32_t t = 0;
+        auto at = [&](float supply) { t += 5000; follow(c, s, supply, t); return decide(c, s, Mode::Auto, 68, 72, supply); };
+        for (float x = 72; x < 90; x += 0.2f) at(x);                 // it heats up
+        for (int i = 0; i < 60; i++) CHECK(at(i % 2 ? 89.5f : 90).speed > 0);  // small ups and downs don't matter
+        CHECK(at(88.7f).speed > 0);
+        CHECK(at(88.4f).why == Why::Stopped);
+        for (float x = 88.4f; x > 74; x -= 0.02f) CHECK(at(x).speed == 0);     // 0.24 a minute, as measured
+        CHECK(at(74.5f).speed == 0);
+        CHECK(at(75.2f).speed > 0);                                  // and it heats again
+    }
+    { // A furnace that only turns down settles at a lower temperature. The fan comes back once that is clear.
+        Config c; State s; uint32_t t = 0; Decision d{};
+        auto at = [&](float supply) { t += 5000; follow(c, s, supply, t); return decide(c, s, Mode::Heat, 68, 72, supply); };
+        at(110); CHECK(at(100).why == Why::Stopped);
+        for (int i = 0; i < 58; i++) d = at(100.1f);
+        CHECK(d.speed == 0);
+        for (int i = 0; i < 4; i++) d = at(100.1f);
+        CHECK(d.speed > 0);
+    }
+    { // The AC, the other way round. The furnace's rule doesn't get in its way.
+        Config c; State s; uint32_t t = 4294960000u;                 // millis() starts again from 0 after 50 days
+        auto at = [&](float supply) { t += 5000; follow(c, s, supply, t); return decide(c, s, Mode::Cool, 76, 70, supply); };
+        for (float x = 76; x > 55; x -= 0.5f) at(x);
+        CHECK(at(55).speed > 0);
+        CHECK(at(56.4f).speed > 0);
+        CHECK(at(56.6f).why == Why::Stopped);
+        CHECK(at(NAN).speed > 0);                                    // no reading: Cool does what it always did
+        CHECK(at(57).why == Why::Stopped);
+        CHECK(at(55.5f).speed > 0);
+    }
+    { // It can be switched off, also while it holds a fan back
+        Config c; State s;
+        follow(c, s, 90, 0); follow(c, s, 85, 5000);
+        CHECK(decide(c, s, Mode::Heat, 68, 72, 85).why == Why::Stopped);
+        c.stopDrop = 0; follow(c, s, 85, 10000);
+        CHECK(decide(c, s, Mode::Heat, 68, 72, 85).speed > 0);
+        follow(c, s, 75, 15000);
+        CHECK(decide(c, s, Mode::Heat, 68, 72, 75).speed > 0);
+    }
+
     printf("%d passed, %d failed\n", passed, failed);
     return failed != 0;
 }

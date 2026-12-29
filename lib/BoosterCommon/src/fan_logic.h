@@ -2,6 +2,7 @@
 // Every temperature and difference here is in degrees Fahrenheit.
 #pragma once
 #include <cmath>
+#include <cstdint>
 
 namespace booster {
 
@@ -14,6 +15,7 @@ enum class Why {
     NoSupply,    // Auto, and nobody knows how warm the supply air is
     Satisfied,   // the room is where it should be
     Waiting,     // the room wants air, but the supply air wouldn't help yet
+    Stopped,     // the supply air is on its way back to the house's temperature: the furnace or AC has stopped
     Limited,     // running, held to the quiet limit because the air helps only a little
     Running,
 };
@@ -25,6 +27,7 @@ inline const char *whyName(Why why) {
         case Why::NoSupply: return "no-supply";
         case Why::Satisfied: return "satisfied";
         case Why::Waiting: return "waiting";
+        case Why::Stopped: return "stopped";
         case Why::Limited: return "limited";
         case Why::Running: return "running";
     }
@@ -42,6 +45,37 @@ struct Config {
     float heatSpan = 9;      // this far below the set temperature, heating runs at full speed
     float autoBand = 0.5f;      // how far from the set temperature the room may drift before Auto does something
     float roomOffset = 0;    // added to the room sensor's reading
+    float stopDrop = 1.5f;   // the supply air this far back from its warmest or coolest means that the system stopped. 0: never
+};
+
+constexpr float RISE = 1;                          // this far up again from its lowest, the system is on again
+constexpr float STEADY = 0.3f;                     // or changing no more than this
+constexpr uint32_t STEADY_MS = 5 * 60 * 1000;      // for this long, since a stopped system's ducts keep drifting
+
+// Follows the supply air, to tell when the furnace or the AC stops. The duct stays warm or cold for a long time after that,
+// and a fan would then blow air that is neither. One sensor serves every room, so this can't wait for the reading to show it.
+struct Flow {
+    bool on = true;
+    float best = NAN;    // the most useful it has been since it came on
+    float worst = NAN;   // the least since it stopped
+    float held = NAN;    // for telling whether it is steady
+    uint32_t heldAt = 0;
+
+    // useful: higher is more useful, so for cooling it is the temperature with its sign turned round
+    void follow(float useful, float drop, uint32_t now) {
+        if (std::isnan(best)) best = useful;
+        if (on) {
+            best = std::fmax(best, useful);
+            if (drop <= 0 || useful > best - drop) return;
+            on = false;
+            worst = held = useful;
+            heldAt = now;
+            return;
+        }
+        worst = std::fmin(worst, useful);
+        if (std::fabs(useful - held) > STEADY) { held = useful; heldAt = now; }
+        if (drop <= 0 || useful >= worst + RISE || now - heldAt >= STEADY_MS) { on = true; best = useful; }
+    }
 };
 
 // What has to be remembered between decisions, so the fan doesn't flick on and off around a limit
@@ -49,6 +83,7 @@ struct State {
     Mode direction = Mode::Off;  // what Auto is doing now: Heat, Cool, or Off
     bool open = false;           // the supply air is useful
     bool limited = true;
+    Flow warm, cool;             // the furnace and the AC
 };
 
 struct Decision {
@@ -58,6 +93,13 @@ struct Decision {
 };
 
 constexpr float SLACK = 0.5f;
+
+// Call with each supply reading, whether or not the room wants air
+inline void follow(const Config &c, State &s, float supply, uint32_t now) {
+    if (std::isnan(supply)) return;
+    s.warm.follow(supply, c.stopDrop, now);
+    s.cool.follow(-supply, c.stopDrop, now);
+}
 
 inline float clampTo(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -97,6 +139,7 @@ inline Decision decide(const Config &c, State &s, Mode mode, float room, float t
         const float helps = cooling ? room - supply : supply - room;
         s.open = helps >= (s.open ? c.startDelta - SLACK : c.startDelta);
         if (!s.open) return off(Why::Waiting);
+        if (!(cooling ? s.cool : s.warm).on) return off(Why::Stopped);
         s.limited = helps <= (s.limited ? c.fullDelta + SLACK : c.fullDelta);
         limited = s.limited && speed > c.limitedMax;
         if (limited) speed = c.limitedMax;

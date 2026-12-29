@@ -440,6 +440,7 @@ struct DEV_Thermostat : Service::Thermostat
         case booster::Why::NoSupply:
             return line + "??"; // a sensor isn't heard
         case booster::Why::Waiting:
+        case booster::Why::Stopped:
             return line + "wait"; // for useful supply air
         default:
             return line + "ok";
@@ -492,6 +493,7 @@ struct DEV_Thermostat : Service::Thermostat
         // Use Daikin-aware fan control logic
         toSend = calculateDaikinAwareFanSpeed();
 #else
+        booster::follow(config, fanState, supplyTemp, millis());
         fan = booster::decide(config, fanState, (booster::Mode)thisTargetHeatingCoolingState->getVal(), roomTemp, targetTemp, supplyTemp);
         toSend = fan.speed;
         if (thisCurrentHeatingCoolingState->getVal() != (int)fan.action)
