@@ -11,7 +11,9 @@ const uint8_t fanPwmPin = GPIO_NUM_13;
 
 int dutyCycle = 100;
 
-const char* thermostatMacAddress = "C8:2E:18:26:BE:00";
+// const char* thermostatMacAddress = "08:A6:F7:BC:77:94"; // Erin office
+const char* thermostatMacAddress = "CC:DB:A7:3D:A8:78"; // James office
+// const char* thermostatMacAddress = "2C:BC:BB:0C:0F:64"; // Main bedroom
 SpanPoint *thermostat;
 uint32_t calibrateTime = 0;
 
