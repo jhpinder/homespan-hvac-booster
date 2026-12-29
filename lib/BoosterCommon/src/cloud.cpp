@@ -58,7 +58,7 @@ void Cloud::start(const char *kind_, const char *version_, const char *name_, co
     http.setReuse(true);
     http.setTimeout(15000);
     http.setConnectTimeout(10000);
-    xTaskCreatePinnedToCore(run, "cloud", 12288, this, 1, nullptr, 0);
+    xTaskCreatePinnedToCore(run, "cloud", 12288, this, 1, &task, 0);
 }
 
 void Cloud::report(const String &json) { std::lock_guard<std::mutex> hold(lock); state = json; }
@@ -69,6 +69,19 @@ bool Cloud::takeConfig(Config &to) {
     configChanged = false;
     to = config;
     return true;
+}
+
+bool Cloud::takeWish(Wish &to) {
+    std::lock_guard<std::mutex> hold(lock);
+    if (!wishWaiting) return false;
+    wishWaiting = false;
+    to = wish;
+    return true;
+}
+
+void Cloud::wishGranted(uint32_t id) {
+    { std::lock_guard<std::mutex> hold(lock); did = id; }
+    if (task) xTaskNotifyGive(task);
 }
 
 float Cloud::relayedSupply() {
@@ -85,7 +98,7 @@ void Cloud::run(void *self) {
         if (ok) me.confirmFirmware(true);
         else if (millis() > PROVE_WITHIN_MS) me.confirmFirmware(false);
         while (me.restart) vTaskDelay(portMAX_DELAY);
-        vTaskDelay(pdMS_TO_TICKS(ok ? me.every : online ? 20000 : 2000));
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ok ? me.every : online ? 20000 : 2000));  // less if there is news
     }
 }
 
@@ -113,7 +126,7 @@ bool Cloud::checkIn() {
     say["heap"] = ESP.getMinFreeHeap();
     say["rssi"] = WiFi.RSSI();
     if (problem.length()) say["problem"] = problem;
-    { std::lock_guard<std::mutex> hold(lock); say["state"] = serialized(state); }
+    { std::lock_guard<std::mutex> hold(lock); say["state"] = serialized(state); say["did"] = did; }
     String body;
     serializeJson(say, body);
 
@@ -153,8 +166,16 @@ bool Cloud::checkIn() {
         std::lock_guard<std::mutex> hold(lock);
         supply = got["supply"].is<float>() ? got["supply"].as<float>() : NAN;
         supplyAt = millis();
+        // It is sent again until the website knows that it was done
+        const uint32_t asked = got["set"]["id"] | 0u;
+        if (asked && asked != wish.id) {
+            wish.id = asked;
+            wish.mode = got["set"]["mode"] | -1;
+            wish.target = got["set"]["target"].is<float>() ? got["set"]["target"].as<float>() : NAN;
+            wishWaiting = true;
+        }
     }
-    every = constrain(got["every"] | 30, 10, 600) * 1000;
+    every = constrain(got["every"] | 30, 5, 600) * 1000;
 
     JsonVariant update = got["update"];
     const uint32_t id = update["id"] | 0;

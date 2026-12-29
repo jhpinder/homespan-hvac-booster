@@ -11,6 +11,13 @@
 
 namespace booster {
 
+// What somebody asked a thermostat for on the website
+struct Wish {
+    uint32_t id = 0;
+    int mode = -1;       // as in Mode, or -1 for no change
+    float target = NAN;  // °F, or NAN for no change
+};
+
 class Cloud {
 public:
     // kind is "thermostat" or "supply". Call after homeSpan.begin().
@@ -27,6 +34,9 @@ public:
     bool takeConfig(Config &config);
     // The supply temperature as the website last heard it, for when the sensor itself isn't heard. NAN if unknown.
     float relayedSupply();
+    // True once for each wish. Call wishGranted() when it is done and reported, and the website hears so right away.
+    bool takeWish(Wish &wish);
+    void wishGranted(uint32_t id);
     // New firmware is in place. Call ESP.restart() when it suits.
     bool restartWanted() const { return restart; }
 
@@ -48,9 +58,13 @@ private:
     bool unconfirmed = false;
     String problem;
     volatile bool restart = false;
+    TaskHandle_t task = nullptr;
 
     std::mutex lock;  // for what follows
     String state = "{}";
+    Wish wish;
+    bool wishWaiting = false;
+    uint32_t did = 0;  // the last wish that was granted
     Config config;
     bool configChanged = false;
     float supply = NAN;

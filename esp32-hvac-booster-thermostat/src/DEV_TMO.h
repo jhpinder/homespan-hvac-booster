@@ -237,6 +237,22 @@ struct DEV_Thermostat : Service::Thermostat
         }
         supplyAir.poll();
 
+        booster::Wish wish;
+        if (cloud.takeWish(wish))
+        {
+            Serial.printf("The website asks for mode %d, %.1fF\n", wish.mode, wish.target);
+            if (wish.mode >= OFF && wish.mode <= AUTO)
+            {
+                thisTargetHeatingCoolingState->setVal(wish.mode);
+                prevShowModeUntilMillis = millis();
+            }
+            if (!isnan(wish.target))
+                thisTargetTemperature->setVal<float>(constrain((wish.target - 32) / 1.8f, 10.0f, 38.0f));
+            prevDimMillis = millis();
+            sendFanSpeed();
+            cloud.wishGranted(wish.id);
+        }
+
 #if USE_DAIKIN_API
         // Poll Daikin API at specified interval (3 minutes per rate limit)
         if (millis() - lastDaikinPollTime > daikinPollInterval)
