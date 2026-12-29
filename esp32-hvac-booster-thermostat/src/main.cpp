@@ -1,7 +1,7 @@
 #include <Arduino.h>
 #include "DEV_TMO.h"
 
-#define FIRMWARE_VERSION "2.0.1"
+#define FIRMWARE_VERSION "2.0.2"
 
 static booster::Cloud cloud;
 
@@ -49,10 +49,12 @@ void setup() {
     new Service::AccessoryInformation();
       new Characteristic::Identify();
       new Characteristic::Name(name.c_str());
-      // The Home app knows everything by its number. This came later, so it gets one out of the way, and the thermostat
+      // The Home app knows everything by its number. These came later, so they get ones out of the way, and the thermostat
       // keeps number 4, which it always had. Otherwise automations and room assignments could be lost.
       homeSpan.resetIID(100);
       new Characteristic::FirmwareRevision(FIRMWARE_VERSION);
+      new Characteristic::Manufacturer("Pinder");
+      new Characteristic::Model("Booster Thermostat");
       homeSpan.resetIID(4);
     new DEV_Thermostat(cloud, fan.length() ? fan.c_str() : nullptr);
   new SpanUserCommand('F', "<mac> - use this fan controller, or none for the usual one", setFanAddress);
