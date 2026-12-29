@@ -1,7 +1,7 @@
 #include <Arduino.h>
 #include "DEV_TMO.h"
 
-#define FIRMWARE_VERSION "2.0.0"
+#define FIRMWARE_VERSION "2.0.1"
 
 static booster::Cloud cloud;
 
