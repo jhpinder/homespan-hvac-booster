@@ -101,7 +101,7 @@ The fan controllers have no Wi-Fi settings and no updates over Wi-Fi. Only the t
 
 ### Erin's Office
 #### MAC Addresses:
-- Thermostat: `08:A6:F7:BC:77:94`
+- Thermostat: `C8:2E:18:26:BE:00`
 - Fan controller: `C8:2E:18:26:AE:84`
 
 ---

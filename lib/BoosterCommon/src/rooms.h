@@ -13,7 +13,7 @@ struct Room {
 
 static const Room ROOMS[] = {
     {"James' Office", "CC:DB:A7:3D:A8:78", "08:A6:F7:BC:55:A4"},
-    {"Erin's Office", "08:A6:F7:BC:77:94", "C8:2E:18:26:AE:84"},
+    {"Erin's Office", "C8:2E:18:26:BE:00", "C8:2E:18:26:AE:84"},
     {"Main Bedroom", "2C:BC:BB:0C:0F:64", "C8:2E:18:25:4C:5C"},
 };
 
