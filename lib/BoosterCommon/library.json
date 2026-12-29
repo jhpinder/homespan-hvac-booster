@@ -1,0 +1,7 @@
+{
+  "name": "BoosterCommon",
+  "version": "1.0.0",
+  "description": "What the thermostats and the supply-air sensor share: fan rules, the supply-air message, and the link to booster-fans.jhpinder.com",
+  "frameworks": "arduino",
+  "platforms": "espressif32"
+}
