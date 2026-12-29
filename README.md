@@ -48,8 +48,18 @@ HomeSpan has a `SpanPoint` object for communication between ESP32 boards without
 ## Supply-air sensor
 ### Hardware
 
-- ESP-WROOM-32
-- SHT45 at one register: VIN to 3V3, GND to GND, SDA to GPIO21, SCL to GPIO22
+- ESP32-C3 SuperMini, powered over USB-C
+- SHT45 breakout, joined straight across by four wires of about 60 mm:
+
+| SHT45 | VIN | GND | SCL | SDA |
+|---|---|---|---|---|
+| SuperMini | 3.3 | 4 | 3 | 2 |
+
+With the chips facing up on both, the four pads are in the same order. Pin 4 is held low to be the sensor's ground. VIN must never go to 5V, since that board has no regulator. Use wires and not a header: a header would carry the SuperMini's heat into the sensor.
+
+The case is in `esp32-hvac-booster-supply-sensor/enclosure`. Print `base.stl` and `lid.stl` as they are, without supports, in PETG or ASA. PLA can go soft on a heating register. Zip ties round the neck hold it to the register and the lid on.
+
+![The case](esp32-hvac-booster-supply-sensor/enclosure/preview.png)
 
 ### Implementation
 
@@ -65,6 +75,8 @@ pio run
 
 - **The first time**, over USB: `pio run -t upload`. This keeps the Wi-Fi settings and the HomeKit pairing. Never use `erase`, which loses both.
 - **After that**, over Wi-Fi: raise `FIRMWARE_VERSION` in `src/main.cpp`, build, and add `.pio/build/<name>/firmware.bin` at booster-fans.jhpinder.com. Each device then has an Update button. New firmware has 15 minutes to reach the website, or the ESP32 goes back to what it had.
+
+A thermostat that loses many packets can answer a ping and still fail at this. Try `ping -s 1400` with its address: it should lose next to none.
 
 The firmware holds the token from `secrets.h`, so don't publish `firmware.bin`.
 

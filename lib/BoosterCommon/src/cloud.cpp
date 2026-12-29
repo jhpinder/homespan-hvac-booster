@@ -3,6 +3,7 @@
 #include <Update.h>
 #include <WiFi.h>
 #include <esp_ota_ops.h>
+#include <esp_wifi.h>
 #include "secrets.h"
 
 #define SITE "https://booster-fans.jhpinder.com"
@@ -51,6 +52,9 @@ void Cloud::start(const char *kind_, const char *version_, const char *name_, co
 
     client.setCACertBundle(booster_ca_bundle);
     client.setTimeout(15);
+    // Checking the certificates is some 8 seconds of arithmetic for this chip. The connection is then kept open, so it is
+    // seldom needed. A weak signal makes it much slower still.
+    client.setHandshakeTimeout(60);
     http.setReuse(true);
     http.setTimeout(15000);
     http.setConnectTimeout(10000);
@@ -75,11 +79,13 @@ float Cloud::relayedSupply() {
 void Cloud::run(void *self) {
     Cloud &me = *static_cast<Cloud *>(self);
     for (;;) {
-        const bool ok = WiFi.status() == WL_CONNECTED && me.checkIn();
+        const bool online = WiFi.status() == WL_CONNECTED;
+        if (online && me.alwaysListening) esp_wifi_set_ps(WIFI_PS_NONE);
+        const bool ok = online && me.checkIn();
         if (ok) me.confirmFirmware(true);
         else if (millis() > PROVE_WITHIN_MS) me.confirmFirmware(false);
         while (me.restart) vTaskDelay(portMAX_DELAY);
-        vTaskDelay(pdMS_TO_TICKS(ok ? me.every : WiFi.status() == WL_CONNECTED ? 60000 : 2000));
+        vTaskDelay(pdMS_TO_TICKS(ok ? me.every : online ? 20000 : 2000));
     }
 }
 
@@ -114,14 +120,19 @@ bool Cloud::checkIn() {
     if (!http.begin(client, SITE "/api/device/checkin")) return false;
     http.addHeader("Content-Type", "application/json");
     http.addHeader("Authorization", "Bearer " DEVICE_TOKEN);
+    const bool fresh = !client.connected();
+    const uint32_t began = millis();
     const int status = http.POST(body);
     const String answer = status == 200 ? http.getString() : String();
     http.end();  // the connection stays open for the next one
     if (status != 200) {
-        Serial.printf("Check-in with the website failed: %d %s\n", status, status < 0 ? HTTPClient::errorToString(status).c_str() : "");
+        char why[80] = "";
+        if (status < 0) client.lastError(why, sizeof why);
+        Serial.printf("Check-in with the website failed after %u ms: %d %s %s\n", millis() - began, status, status < 0 ? HTTPClient::errorToString(status).c_str() : "", why);
         client.stop();
         return false;
     }
+    Serial.printf("Checked in with the website in %u ms%s.\n", millis() - began, fresh ? ", with a new connection" : "");
     JsonDocument got;
     if (deserializeJson(got, answer)) return false;
 

@@ -57,6 +57,7 @@ void setup() {
     new DEV_Thermostat(cloud, fan.length() ? fan.c_str() : nullptr);
   new SpanUserCommand('F', "<mac> - use this fan controller, or none for the usual one", setFanAddress);
 
+  cloud.alwaysListening = true;
   CLOUD_BEGIN(cloud, "thermostat", FIRMWARE_VERSION, room ? room->name : "Unknown room");
 }
 

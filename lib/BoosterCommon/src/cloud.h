@@ -18,6 +18,9 @@ public:
 // name is what the website calls it, and has to stay around.
 #define CLOUD_BEGIN(cloud, kind, version, name) (cloud).start(kind, version, name, "BOOSTER-FIRMWARE|" kind "|" version "|")
     void start(const char *kind, const char *version, const char *name, const char *mark);
+    // Set this before starting: no naps for the radio. It misses less then, but gives off more heat. For what listens
+    // to other ESP32s.
+    bool alwaysListening = false;
     // What to show on the website, as a JSON object. Cheap: it is sent with the next check-in.
     void report(const String &json);
     // True if the settings changed since the last call
