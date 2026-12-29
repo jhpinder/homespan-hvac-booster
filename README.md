@@ -15,20 +15,58 @@ Option 1 is simpler but it can cause the air handler blower to overheat and run 
 Option 2 is more complicated but it allows the air handler blower to function at full capacity without any issues. For each of the four ducts that run to bedrooms on the second story, an inline booster fan is installed. The booster fans must be able to increase airflow when called for and also not restrict airflow from the air handler.
 
 
+## How it decides
+
+Every rule is in `lib/BoosterCommon/src/fan_logic.h`, and `test/run.sh` checks it on a computer. With the usual settings:
+
+- The fan starts only when the supply air is at least **2 °F** warmer (heating) or cooler (cooling) than the room. So with 66 °F in the duct and 68 °F in the room, it waits for the furnace.
+- Until the difference is more than **4 °F**, it is held to **25%**, so it isn't loud for little gain.
+- Beyond that it goes faster the further the room is from the set temperature.
+- **Auto** heats or cools, whichever the room needs, from 1 °F away until it reaches the set temperature.
+- If the supply air isn't known, Auto keeps the fan off. Heat and Cool go by room temperature alone.
+
+All of it can be set for each room at **booster-fans.jhpinder.com** (its code is a project of its own, `booster-fans`).
+
 ## Thermostat
 ### Hardware
 
 - ESP-WROOM-32
-- DHT22/AM2302
-- 0.91 Inch I2C 128x32 OLED
+- DHT22/AM2302 on GPIO25, powered from GPIO26 and GPIO33
+- 0.91 Inch I2C 128x32 OLED on GPIO21 (SDA) and GPIO22 (SCL)
+- Buttons to ground: up GPIO13, down GPIO12, mode GPIO14
 
 ### Implementation
 
 The thermostat is based on the HomeSpan library for the ESP32. This enables the thermostat to connect to HomeKit for automation and remote access. Using the DHT22/AM2302 is optimal due to its simplicity as well as its inclusion of a humidity sensor in addition to a temperature sensor.
 
-Status is displayed on a 0.91 Inch I2C 128x32 OLED display, which dims after 30 seconds of no button presses. It displays current temperature, set temperature, and mode.
+The display dims after 30 seconds of no button presses. It shows the room's temperature, the set temperature, the mode, and what the fan does: its speed, `wait` (for useful supply air), `ok` (the room is where it should be) or `??` (a sensor isn't heard).
 
-HomeSpan has a `SpanPoint` object for communication between ESP32 boards without the requirement for a centralized wifi network. The thermostat receives a heartbeat/sync int message from the fan controller to determine the correct wireless channel to use for reliability. The thermostat sends a float message to the fan controller every time the thermometer is updated (5 second interval);
+All thermostats run the same firmware. Each finds its room, name and fan controller by its own MAC address, in `lib/BoosterCommon/src/rooms.h`. To try another fan controller without a new build, type `@F AA:BB:CC:DD:EE:FF` in the serial monitor.
+
+HomeSpan has a `SpanPoint` object for communication between ESP32 boards without the requirement for a centralized wifi network. The thermostat receives a heartbeat/sync int message from the fan controller to determine the correct wireless channel to use for reliability. The thermostat sends a float message to the fan controller every time the thermometer is updated (5 second interval).
+
+## Supply-air sensor
+### Hardware
+
+- ESP-WROOM-32
+- SHT45 at one register: VIN to 3V3, GND to GND, SDA to GPIO21, SCL to GPIO22
+
+### Implementation
+
+It measures every 5 seconds and broadcasts the temperature on the Wi-Fi network (UDP port 47261), where the thermostats listen. That needs neither the internet nor the website. If a thermostat doesn't hear it, it uses the reading that the website passes on, up to a few minutes old. It is also a temperature and humidity sensor in the Home app.
+
+## Building and updating
+
+Copy `secrets.example.h` to `secrets.h` and fill it in. Then, in `esp32-hvac-booster-thermostat` or `esp32-hvac-booster-supply-sensor`:
+
+```bash
+pio run
+```
+
+- **The first time**, over USB: `pio run -t upload`. This keeps the Wi-Fi settings and the HomeKit pairing. Never use `erase`, which loses both.
+- **After that**, over Wi-Fi: raise `FIRMWARE_VERSION` in `src/main.cpp`, build, and add `.pio/build/<name>/firmware.bin` at booster-fans.jhpinder.com. Each device then has an Update button. New firmware has 15 minutes to reach the website, or the ESP32 goes back to what it had.
+
+The firmware holds the token from `secrets.h`, so don't publish `firmware.bin`.
 
 ## Fan Controller
 ### Hardware
@@ -46,6 +84,8 @@ The ESP32 is a `HomeSpan` `SpanPoint` node and receives a float from the thermos
 
 
 ## Device Info
+
+The fan controllers have no Wi-Fi settings and no updates over Wi-Fi. Only the thermostats and the supply-air sensor do.
 
 ### Erin's Office
 #### MAC Addresses:

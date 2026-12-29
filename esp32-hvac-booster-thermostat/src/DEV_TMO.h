@@ -2,15 +2,20 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <DHTesp.h>
-#include <ArduinoHttpClient.h>
-#include <ArduinoJson.h>
-#include <ESPmDNS.h>
-#include <WiFiClientSecure.h>
+#include <Preferences.h>
+#include "cloud.h"
+#include "rooms.h"
+#include "supply_air.h"
 
 #define MOCK 0
-#define USE_CONFIG_SERVER 0
-#define SERVER_RETRIES 10
 #define USE_DAIKIN_API 0
+
+#if USE_DAIKIN_API
+#include <ArduinoHttpClient.h>
+#include <ArduinoJson.h>
+#include <WiFiClientSecure.h>
+#include "secrets.h"
+#endif
 
 Adafruit_SSD1306 display(128, 32, &Wire, -1);
 
@@ -19,7 +24,8 @@ enum Modes
 {
     OFF = 0,
     HEATING = 1,
-    COOLING = 2
+    COOLING = 2,
+    AUTO = 3
 };
 
 // Daikin equipment status values from API
@@ -59,17 +65,15 @@ struct DEV_Thermostat : Service::Thermostat
     SpanCharacteristic *thisTemperatureDisplayUnits;
     SpanCharacteristic *thisCurrentRelativeHumidity;
 
-    uint32_t calibrateTime = 0;
     const float increment = (float)5 / (float)9;
-    const char *fanControllerMacAddress = "08:A6:F7:BC:77:94"; // Erin office
-    // const char *fanControllerMacAddress = "08:A6:F7:BC:55:A4"; // James office
-    // const char* fanControllerMacAddress = "C8:2E:18:25:4C:5C"; // Main bedroom
-    SpanPoint *fanController;
+    SpanPoint *fanController = nullptr;
 
-    const char *configServerName = "studio-mac-mini.local";
-    const char *configEndpoint = "/hvac-booster/config/office.json";
-    int retrievalIntervalInMinutes = 0;
-    unsigned long prevRetrievalTime = 0;
+    booster::Cloud &cloud;
+    booster::SupplyListener supplyAir;
+    booster::Config config;
+    booster::State fanState;
+    booster::Decision fan = {0, booster::Mode::Off, booster::Why::NoReading};
+    float supplyTemp = NAN; // °F
 
     const int upPin = GPIO_NUM_13;
     const int downPin = GPIO_NUM_12;
@@ -81,7 +85,7 @@ struct DEV_Thermostat : Service::Thermostat
     bool prevModeState = false;
 
     unsigned long showModeDuration = 1500;
-    unsigned long prevShowModeUntilMillis;
+    unsigned long prevShowModeUntilMillis = 0;
 
     unsigned long dimTimeout = 30000;
     unsigned long prevDimMillis = 0;
@@ -89,20 +93,24 @@ struct DEV_Thermostat : Service::Thermostat
     DHTesp tempSensor;
     uint16_t tempSensorPin = GPIO_NUM_25;
     unsigned long tempDelay = 5000;
-    unsigned long lastTempReadTime;
-    float maxCoolingTempDelta = 6.8;
-    float maxHeatingTempDelta = 5.0;
-    long minimumFanSpeed = 14;
+    unsigned long lastTempReadTime = 0;
+    unsigned long lastGoodReadTime = 0;
+    float roomTemp = NAN; // °F, with the room's offset. NAN until the sensor has answered, and when it stops answering
 
     float mockTemp = (float)10;
     float mockTempIncrement = (float)5 / (float)9;
 
+#if USE_DAIKIN_API
+    float maxCoolingTempDelta = 6.8;
+    float maxHeatingTempDelta = 5.0;
+    long minimumFanSpeed = 14;
+
     // Daikin API configuration
     const char *daikinApiHost = "integrator-api.daikinskyport.com";
-    const char *daikinApiKey = "xRlFhz6VeDagdprV7PKRK3r6zCS5aQGR2EDgva7r";
-    const char *daikinEmail = "jhpinder@gmail.com";
-    const char *daikinDeviceId = "fbb324f0-4674-11ed-a63e-5ff63f49d26a";
-    const char *daikinIntegratorToken = "eyJjdHkiOiJKV1QiLCJlbmMiOiJBMjU2R0NNIiwiYWxnIjoiUlNBLU9BRVAifQ.MhTRePW3XHrUOKg1d8HaSFh5tBo8ixQAZJMD1SxcICNW6KXm5vDHLU-KZMUHFqi9RJsx5RnGYtWhe_y21RvDyvIfP21XIGYuUEpqcnZLnOirzSV8rTB0jDFI3lCP_W64mnzBgNCwr3EzdIsV0zJY_fj0QsKorhHaqP2fwBMM0t3i7KF3KpLk8k3VVyoEkgmQKkTt5Z8F4aG0A9qJ6NHEA28xtR74a1lwRD8G_raL6qxJbIYRDLlrfzgJeQUkx1u8Tt7JX3OlViUarOltSwsTcIQgpx5-kVNMKZRuz2e7bwbLHBFu3Lkvq8B89pkJZOFIelrGWRgKM-e9X4qLBoMabg.2nksjrdSAgyovIfO.78EAeAm_D0HVLk7KvtJgHi1A0cmxAh-Gb5NBxlX_MFaWtb0raItYGkXLvcenzIlS9a8xLVmCB6HBqz0COOqixMrrsrRIjBdO3LOT4FRRqsnru4nEi8T-ytwrxQ1agSXoUwdatWDQ8ji33az8qUbdHYtkmHD_sS5aDhyCZwzxpLXGxsh9X_YC8Wfjzb8PjhreJRA02WoO32JmyxCQJwa8jtoSMzwgBI_0jMPyfgoh_zNCSA-sknRjCRrclulERk_tK9-ertgi1l5NrH9VXUscA3eLUIlwatUlp6n89bZRxKdsFq9RkSJ7mahrvvk5jfxjTVCEd9ckSNHApV5fQfMyCfYVuBA8zZpfqepIeXhf8HHyteMNBsqvsaF0OMTnLYkAiCkAkLJH5vE765yKpDn1_OxthIWN8IKCQ6p2-kmaiTDpJduDyK_bo7tdgAm9rmHaxeHT0n0msVOwpYRYKvPLabNko5sAsEV98NiuH8IFL0KnhNrzHG03U1x1MyOiIEUaNKWAVd71O-TqBJnd95pIa_kUyjOYVmENpJV4psd1AJN7KL_T21GnNK5uxoyvR_0aGV1c5Dlq9MSDvqMxIpQFrUa7YCqSmUZd5qSawb2kAamssTkEsWaZjsj3mx1QMfWBjkyihDxYGaDyd39rgElGFpeo7_HdzUald8sqJrSQAE81UUba6Xldxupb_MkT8iwoS4x0JfeyYCM5jQk36vd-87g5RUg8VYbv39kMGAHw1gDNfwvhGk0i9byxAIkD6bYLFZ3505NrLoAbCaXIDB9gApwcNJfxdqtJDZQtO06Qogm_JqKQTmXtWDmiJPja38XSMOR89eM51jJOJ4nQmw4NXtO1pyp9RnO-3tKIJnbYFwje1AA7T0H9WHPrT4g8rQHo3YwAApLzs7zX4ZeJU5wdlr7giwO6P7obdUcBPQOlKS8y2sQnvFDTXElJwqw314bclvbISJALsrUI2vejkkmIeAcM90WWgoSVNX47tq1NWr8sijbZoXoZ8Ff_4A7Rj5lH2F7fRNnJDPINpnb0uxRpjNtWtxvyHVKNluYkZKTLqj_1r435ISUFP1OL8LaPIjozJzD0fLMQYnyl9qI0Dk3vBiuf303d0TljTJbCfAdrGxMMr5rBL0pjLwYfgHmksjwIpVi72BXUSkEw8UFyInWJkjYhWxDfkAmLqxOBH81GozzdGY3o8117Axy6D8WEXASyG8nFzrpjS0a3ckfscymwGoEGjv7KYFJnzkX7Gd1YUi2_tkYuYOE3khjjiBhAdlsfpuGMW77QmkFoy7v0yYlCcIsDW7P0ufmRmZOODe-HIEbZynubXu6msL1OtQ.Z6RjBl-wjXAnDWBqkzps_g";
+    const char *daikinApiKey = DAIKIN_API_KEY;
+    const char *daikinEmail = DAIKIN_EMAIL;
+    const char *daikinDeviceId = DAIKIN_DEVICE_ID;
+    const char *daikinIntegratorToken = DAIKIN_INTEGRATOR_TOKEN;
 
     // Daikin API state
     String daikinAccessToken = "";
@@ -147,18 +155,13 @@ struct DEV_Thermostat : Service::Thermostat
         uint16_t expiresInSeconds;
     };
 
-    // Peer thermostat MAC addresses for coordination
-    const char *peerThermostatMacs[3] = {
-        "08:A6:F7:BC:77:94", // Erin office
-        "08:A6:F7:BC:55:A4", // James office
-        "C8:2E:18:25:4C:5C"  // Main bedroom
-    };
-    static const int numPeerThermostats = 3;
+    // Peer thermostats, from rooms.h
+    static const int numPeerThermostats = sizeof(booster::ROOMS) / sizeof(booster::ROOMS[0]);
     SpanPoint *peerThermostats[numPeerThermostats];
 
     // Track when other thermostats have active overrides
-    unsigned long peerOverrideExpiry[numPeerThermostats] = {0, 0, 0};
-    uint8_t peerOverrideType[numPeerThermostats] = {0, 0, 0};
+    unsigned long peerOverrideExpiry[numPeerThermostats] = {};
+    uint8_t peerOverrideType[numPeerThermostats] = {};
 
     // This thermostat's ID (set based on which MAC matches)
     uint8_t thisThermsotatId = 0;
@@ -166,13 +169,15 @@ struct DEV_Thermostat : Service::Thermostat
     // Computed booster state
     int boosterMode = OFF;
     float boosterSpeed = 0;
+#endif
 
-    DEV_Thermostat()
+    // fanMac may be null: then it works as a thermostat, but has no fan to talk to
+    DEV_Thermostat(booster::Cloud &cloud, const char *fanMac) : cloud(cloud)
     {
         thisCurrentHeatingCoolingState = new Characteristic::CurrentHeatingCoolingState();
-        thisTargetHeatingCoolingState = new Characteristic::TargetHeatingCoolingState();
+        thisTargetHeatingCoolingState = new Characteristic::TargetHeatingCoolingState(AUTO, true); // true: kept over restarts
         thisCurrentTemperature = new Characteristic::CurrentTemperature();
-        thisTargetTemperature = new Characteristic::TargetTemperature();
+        thisTargetTemperature = new Characteristic::TargetTemperature(22.222, true);
         thisTemperatureDisplayUnits = new Characteristic::TemperatureDisplayUnits();
         thisCurrentRelativeHumidity = new Characteristic::CurrentRelativeHumidity();
 
@@ -181,18 +186,19 @@ struct DEV_Thermostat : Service::Thermostat
             Serial.println(F("SSD1306 allocation failed"));
         }
 
-        thisTargetTemperature->setVal((float)22.222);
-        thisTargetHeatingCoolingState->setValidValues(3, 0, 1, 2);
+        thisTargetHeatingCoolingState->setValidValues(4, 0, 1, 2, 3);
         thisTemperatureDisplayUnits->setVal(1);
 
-        fanController = new SpanPoint(fanControllerMacAddress, sizeof(float), sizeof(int));
+        if (fanMac)
+            fanController = new SpanPoint(fanMac, sizeof(float), sizeof(int));
 
+#if USE_DAIKIN_API
         // Initialize peer thermostat SpanPoint connections for coordination
         String myMac = WiFi.macAddress();
         for (int i = 0; i < numPeerThermostats; i++)
         {
             // Don't connect to ourselves
-            if (myMac.equalsIgnoreCase(peerThermostatMacs[i]))
+            if (myMac.equalsIgnoreCase(booster::ROOMS[i].thermostat))
             {
                 thisThermsotatId = i + 1; // IDs are 1-indexed
                 peerThermostats[i] = nullptr;
@@ -201,10 +207,12 @@ struct DEV_Thermostat : Service::Thermostat
             else
             {
                 // Create SpanPoint for peer communication (send and receive OverrideMessage)
-                peerThermostats[i] = new SpanPoint(peerThermostatMacs[i], sizeof(OverrideMessage), sizeof(OverrideMessage));
-                Serial.printf("Created SpanPoint for peer thermostat %d: %s\n", i + 1, peerThermostatMacs[i]);
+                peerThermostats[i] = new SpanPoint(booster::ROOMS[i].thermostat, sizeof(OverrideMessage), sizeof(OverrideMessage));
+                Serial.printf("Created SpanPoint for peer thermostat %d: %s\n", i + 1, booster::ROOMS[i].thermostat);
             }
         }
+
+#endif
 
         tempSensor.setup(tempSensorPin, DHTesp::DHT22);
         pinMode(GPIO_NUM_26, OUTPUT);
@@ -220,28 +228,18 @@ struct DEV_Thermostat : Service::Thermostat
     virtual void loop() override
     {
 
-        if (USE_CONFIG_SERVER && millis() - prevRetrievalTime > (retrievalIntervalInMinutes * 60000))
+        if (cloud.restartWanted())
+            ESP.restart();
+        if (cloud.takeConfig(config))
         {
-            Serial.println("Trying to get config from server...");
-            int tries = 0;
-            while (tries < SERVER_RETRIES)
-            {
-                if (!getConfigFromServer())
-                {
-                    Serial.printf("Tries: %i\n", tries);
-                    tries++;
-                    delay(1000);
-                }
-                else
-                {
-                    tries = SERVER_RETRIES;
-                }
-            }
-            prevRetrievalTime = millis();
+            Serial.printf("Settings: start at %.1fF, %.0f%% up to %.1fF, %.0f-%.0f%%, offset %.1fF\n",
+                          config.startDelta, config.limitedMax, config.fullDelta, config.minSpeed, config.maxSpeed, config.roomOffset);
         }
+        supplyAir.poll();
 
+#if USE_DAIKIN_API
         // Poll Daikin API at specified interval (3 minutes per rate limit)
-        if (USE_DAIKIN_API && millis() - lastDaikinPollTime > daikinPollInterval)
+        if (millis() - lastDaikinPollTime > daikinPollInterval)
         {
             pollDaikinStatus();
             lastDaikinPollTime = millis();
@@ -251,14 +249,16 @@ struct DEV_Thermostat : Service::Thermostat
         receivePeerOverrideMessages();
 
         // Check if we should override Daikin setpoints
-        if (USE_DAIKIN_API && millis() - lastOverrideCheckTime > overrideCheckInterval)
+        if (millis() - lastOverrideCheckTime > overrideCheckInterval)
         {
             checkAndManageSetpointOverride();
             lastOverrideCheckTime = millis();
         }
 
+#endif
+
         int receivedData;
-        if (fanController->get(&receivedData))
+        if (fanController && fanController->get(&receivedData))
         {
             Serial.printf("Received from fan controller: %i\n", receivedData);
         }
@@ -294,14 +294,8 @@ struct DEV_Thermostat : Service::Thermostat
             if (!prevModeState)
             {
                 Serial.println("Mode button pressed");
-                if (thisTargetHeatingCoolingState->getVal() == 2)
-                {
-                    thisTargetHeatingCoolingState->setVal(0);
-                }
-                else
-                {
-                    thisTargetHeatingCoolingState->setVal(thisTargetHeatingCoolingState->getVal() + 1);
-                }
+                // Off, heat, cool, auto, and round again
+                thisTargetHeatingCoolingState->setVal((thisTargetHeatingCoolingState->getVal() + 1) % 4);
             }
             prevModeState = true;
             prevShowModeUntilMillis = prevDimMillis = millis();
@@ -322,7 +316,7 @@ struct DEV_Thermostat : Service::Thermostat
         {
             if (!prevUpState)
             {
-                float newTemp = thisTargetTemperature->getVal<float>() + increment;
+                float newTemp = min(thisTargetTemperature->getVal<float>() + increment, 38.0f);
                 thisTargetTemperature->setVal<float>(newTemp);
                 Serial.printf("Up button pressed, new temp: %f\n", newTemp);
             }
@@ -340,7 +334,7 @@ struct DEV_Thermostat : Service::Thermostat
         {
             if (!prevDownState)
             {
-                float newTemp = thisTargetTemperature->getVal<float>() - increment;
+                float newTemp = max(thisTargetTemperature->getVal<float>() - increment, 10.0f);
                 Serial.printf("Down button pressed, new temp: %f\n", newTemp);
                 thisTargetTemperature->setVal<float>(newTemp);
             }
@@ -376,6 +370,9 @@ struct DEV_Thermostat : Service::Thermostat
             case COOLING:
                 toDisplay = "COOLING";
                 break;
+            case AUTO:
+                toDisplay = " AUTO";
+                break;
             }
             display.print(toDisplay);
             display.display();
@@ -400,9 +397,9 @@ struct DEV_Thermostat : Service::Thermostat
         }
         else
         {
-            display.setCursor(80, 4);
+            display.setCursor(74, 4);
             display.setTextSize(1);
-            display.print(F("Set Temp"));
+            display.print(statusLine());
             display.setTextSize(2);
             display.setCursor(90, 16);
             display.print(setTemp);
@@ -414,100 +411,94 @@ struct DEV_Thermostat : Service::Thermostat
         display.display();
     }
 
+    // Up to 9 characters: the mode, and how fast the fan runs or why it doesn't
+    String statusLine()
+    {
+        const int mode = thisTargetHeatingCoolingState->getVal();
+        String line = mode == HEATING ? "HEAT " : mode == COOLING ? "COOL " : "AUTO ";
+        if (fan.speed > 0)
+            return line + String((int)round(fan.speed)) + "%";
+        switch (fan.why)
+        {
+        case booster::Why::NoReading:
+        case booster::Why::NoSupply:
+            return line + "??"; // a sensor isn't heard
+        case booster::Why::Waiting:
+            return line + "wait"; // for useful supply air
+        default:
+            return line + "ok";
+        }
+    }
+
     void readTempSensor()
     {
         if (millis() - lastTempReadTime > tempDelay)
         {
-            Serial.println("Reading temp and humidity");
-
             TempAndHumidity tempAndHumidity = tempSensor.getTempAndHumidity();
             if (isnan(tempAndHumidity.humidity) || isnan(tempAndHumidity.temperature))
             {
                 Serial.println("Failed to read from DHT sensor!");
+                if (millis() - lastGoodReadTime > 60000)
+                    roomTemp = NAN;
             }
             else
             {
-                float temp = tempAndHumidity.temperature * (float)9.0 / (float)5.0 + (float)32.0;
-                Serial.printf("Temp: %fF\nHumidity: %f%\n", temp, tempAndHumidity.humidity);
-                thisCurrentTemperature->setVal(tempAndHumidity.temperature);
+                const float celsius = tempAndHumidity.temperature + config.roomOffset / 1.8f;
+                roomTemp = booster::toF(celsius);
+                lastGoodReadTime = millis();
+                thisCurrentTemperature->setVal(constrain(celsius, 0.0f, 100.0f));
                 thisCurrentRelativeHumidity->setVal(tempAndHumidity.humidity);
+            }
+
+            if (MOCK)
+            {
+                mockTemp = mockTemp > 30 ? 10 : mockTemp + mockTempIncrement;
+                thisCurrentTemperature->setVal(mockTemp);
+                roomTemp = booster::toF(mockTemp);
             }
 
             lastTempReadTime = millis();
             sendFanSpeed();
-
-            if (MOCK)
-            {
-                if (mockTemp > 30)
-                {
-                    mockTemp = 10;
-                }
-                else
-                {
-                    mockTemp += mockTempIncrement;
-                }
-                thisCurrentTemperature->setVal(mockTemp);
-            }
         }
     }
 
     void sendFanSpeed()
     {
         float toSend;
+        const float targetTemp = booster::toF(thisTargetTemperature->getVal<float>());
 
-        if (USE_DAIKIN_API)
-        {
-            // Use Daikin-aware fan control logic
-            toSend = calculateDaikinAwareFanSpeed();
-        }
-        else
-        {
-            // Original local thermostat logic
-            switch (thisTargetHeatingCoolingState->getVal())
-            {
+        // Straight from the sensor, or by way of the website
+        supplyTemp = supplyAir.reading();
+        if (isnan(supplyTemp))
+            supplyTemp = cloud.relayedSupply();
 
-            case OFF:
-            default:
-                toSend = 0;
-                break;
+#if USE_DAIKIN_API
+        // Use Daikin-aware fan control logic
+        toSend = calculateDaikinAwareFanSpeed();
+#else
+        fan = booster::decide(config, fanState, (booster::Mode)thisTargetHeatingCoolingState->getVal(), roomTemp, targetTemp, supplyTemp);
+        toSend = fan.speed;
+        if (thisCurrentHeatingCoolingState->getVal() != (int)fan.action)
+            thisCurrentHeatingCoolingState->setVal((int)fan.action);
+#endif
 
-            case COOLING:
+        const boolean success = fanController && fanController->send(&toSend);
+        Serial.printf("Room %.1fF, set %.1fF, supply %.1fF: fan %.0f%% (%s)%s\n", roomTemp, targetTemp, supplyTemp, toSend,
+                      booster::whyName(fan.why), success ? "" : fanController ? ", but the fan controller didn't answer" : ", but it has no fan controller");
 
-                toSend = constrain(mapFloat(
-                                       thisCurrentTemperature->getVal(),
-                                       thisTargetTemperature->getVal(),
-                                       thisTargetTemperature->getVal() + maxCoolingTempDelta,
-                                       minimumFanSpeed,
-                                       100),
-                                   minimumFanSpeed, 100);
-
-                break;
-
-            case HEATING:
-
-                toSend = mapFloat(
-                    thisCurrentTemperature->getVal(),
-                    thisTargetTemperature->getVal(),
-                    thisTargetTemperature->getVal() - maxHeatingTempDelta,
-                    minimumFanSpeed,
-                    100);
-
-                break;
-            }
-        }
-
-        Serial.printf("Sending fan speed %f to fan controller...\n", toSend);
-        boolean success = fanController->send(&toSend);
-        if (success)
-        {
-            Serial.printf("Sent to fan controller fan speed: %f\n", toSend);
-        }
-        else
-        {
-            Serial.println("Failed to send to fan controller!");
-        }
+        char json[240];
+        int n = snprintf(json, sizeof json, "{\"mode\":%d,\"target\":%.1f,\"humidity\":%.1f,\"speed\":%.0f,\"action\":%d,\"why\":\"%s\",\"fan\":%s",
+                         thisTargetHeatingCoolingState->getVal(), targetTemp, thisCurrentRelativeHumidity->getVal<float>(), toSend,
+                         (int)fan.action, booster::whyName(fan.why), success ? "true" : "false");
+        if (!isnan(roomTemp))
+            n += snprintf(json + n, sizeof json - n, ",\"room\":%.1f", roomTemp);
+        if (!isnan(supplyTemp))
+            n += snprintf(json + n, sizeof json - n, ",\"supply\":%.1f", supplyTemp);
+        snprintf(json + n, sizeof json - n, "}");
+        cloud.report(json);
     }
 
+#if USE_DAIKIN_API
     /**
      * Calculate fan speed based on Daikin equipment status
      * See DAIKIN_BOOSTER_BEHAVIOR.md for full behavior specification
@@ -776,63 +767,6 @@ struct DEV_Thermostat : Service::Thermostat
         const float rise = out_max - out_min;
         const float delta = x - in_min;
         return (delta * rise) / run + out_min;
-    }
-
-    boolean getConfigFromServer()
-    {
-        WiFiClient wifiClient;
-        if (WiFi.status() == WL_CONNECTED)
-        {
-
-            HttpClient http = HttpClient(wifiClient, configServerName, 80);
-            http.setTimeout(1000);
-
-            // Make an HTTP GET request
-            http.get(configEndpoint);
-            int httpResponseCode = http.responseStatusCode();
-
-            // Check if the GET request was successful
-            if (httpResponseCode > 0)
-            {
-                String payload = http.responseBody(); // Get the response payload
-                Serial.println("HTTP Response code: " + String(httpResponseCode));
-                Serial.println("Received payload: " + payload);
-
-                // Parse the JSON using ArduinoJson
-                JsonDocument doc;
-                DeserializationError error = deserializeJson(doc, payload);
-
-                // Check for errors in parsing the JSON
-                if (!error)
-                {
-                    // Extract values from JSON and assign to variables
-
-                    retrievalIntervalInMinutes = doc["retrievalIntervalInMinutes"].as<int>();
-                    minimumFanSpeed = doc["minimumFanSpeed"].as<int>();
-                    maxCoolingTempDelta = doc["maxCoolingTempDelta"].as<int>();
-                    maxHeatingTempDelta = doc["maxHeatingTempDelta"].as<int>();
-
-                    // Print the values to Serial Monitor
-                    Serial.printf("retrievalIntervalInMinutes: %i\n", retrievalIntervalInMinutes);
-                    Serial.printf("minimumFanSpeed: %i\n", minimumFanSpeed);
-                    Serial.printf("maxCoolingTempDelta: %i\n", maxCoolingTempDelta);
-                    Serial.printf("maxHeatingTempDelta: %i\n", maxHeatingTempDelta);
-                    return true;
-                }
-                else
-                {
-                    Serial.print("Failed to parse JSON: ");
-                    Serial.println(error.c_str());
-                }
-            }
-            else
-            {
-                Serial.print("Error in HTTP request: ");
-                Serial.println(httpResponseCode);
-            }
-            return false;
-        }
-        return false;
     }
 
     /**
@@ -1206,4 +1140,5 @@ struct DEV_Thermostat : Service::Thermostat
 
         return statusCode == 200;
     }
+#endif
 };
