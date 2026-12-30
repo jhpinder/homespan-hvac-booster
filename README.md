@@ -61,22 +61,22 @@ The case is in `esp32-hvac-booster-supply-sensor/enclosure`. Print `base.stl` an
 
 ![The case](esp32-hvac-booster-supply-sensor/enclosure/preview.png)
 
-### On a duct or plenum
+### On a 6" round duct
 
-This mount measures the air inside a duct, just before a booster fan or at the plenum. The printed box stays outside, and only a piece of steel conduit goes in, with the SHT45 in its far end. Bare metal doesn't give a good reading from outside, since it sits between the temperatures on its two sides.
+This mount measures the air inside a round metal duct, just before a booster fan. The box with the SuperMini stays outside, and a printed probe goes in through one hole, with the SHT45 near its tip. Bare metal doesn't give a good reading from outside, since it sits between the temperatures on its two sides.
 
-Print `plenum-base.stl` and `plenum-lid.stl`, and `saddle-6in.stl` for a 6" round duct, as they are, without supports. Use ASA or ABS; PETG will do away from the furnace, PLA won't.
+Print `duct-base.stl`, `duct-probe.stl`, `duct-saddle.stl` and `duct-lid.stl` as they are, without supports. It is made for the 60 mm wires above. Also needed: six #8 x 1/2" sheet-metal screws, and foil tape or silicone.
 
-Also needed: 1/2" EMT (steel conduit), seven #8 x 1/2" sheet-metal screws, four silicone or PTFE insulated wires of about 220 mm, self-fusing silicone tape, and foil tape or high-temperature silicone.
+PLA softens at about 130 °F, so it is only for a duct well away from the furnace, and never for the plenum. Watch the temperature through the first heating cycle. Above about 120 °F, print it again in ASA.
 
-1. Cut 4 1/2" of EMT and remove the burrs. Drill 1/4" holes through both walls 8 mm and 20 mm from one end, then the same again a quarter turn round.
-2. Push the other end into the base until it stops. Drill 1/8" through the hole in the end wall into the tube, and put a screw in. It must be tight: it keeps the tube from falling into the duct.
-3. Solder the long wires to the SHT45. Wind silicone tape round them, starting 5 mm behind the board, until it fits snugly in the tube. It centers the board and stops air from leaking into the box.
-4. Pull the wires through from the drilled end until the board is level with the holes and touches nothing. Solder them to the SuperMini in the order above, and check the reading.
-5. With the system off, drill a 3/4" hole in the metal with a step bit, where nothing is behind it. On a round duct the box runs along the duct.
-6. Seal round the hole, and screw the saddle and box on. Close the lid with the last two screws.
+1. Put the probe into the base from inside, with the flat side of its collar against the rib.
+2. Slide the SHT45 down the probe's two grooves, chip end first, until it stops.
+3. Set the SuperMini on its four feet, USB socket in the opening. The wires bend down into the probe. Put a bit of foam or tape round them there, so air doesn't blow into the box.
+4. Close the lid with two screws, plug it in, and check the reading.
+5. With the system off, drill a 3/4" hole in the top or side of the duct with a step bit. The long side of the box runs along the duct.
+6. Seal round the hole, and screw the box on through the saddle.
 
-![The mount for a duct or plenum](esp32-hvac-booster-supply-sensor/enclosure/plenum-mount.png)
+![The mount for a round duct](esp32-hvac-booster-supply-sensor/enclosure/duct-mount.png)
 
 ### Implementation
 
