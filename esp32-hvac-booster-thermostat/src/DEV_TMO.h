@@ -75,6 +75,7 @@ struct DEV_Thermostat : Service::Thermostat
     booster::Kept kept; // what flash has of it
     Preferences flash;
     booster::Decision fan = {0, booster::Mode::Off, booster::Why::NoReading};
+    uint32_t decidedAt = 0;
     float supplyTemp = NAN; // °F
 
     const int upPin = GPIO_NUM_13;
@@ -504,7 +505,10 @@ struct DEV_Thermostat : Service::Thermostat
         toSend = calculateDaikinAwareFanSpeed();
 #else
         booster::follow(config, fanState, supplyTemp, millis());
+        const float was = fan.speed;
         fan = booster::decide(config, fanState, (booster::Mode)thisTargetHeatingCoolingState->getVal(), roomTemp, targetTemp, supplyTemp);
+        fan.speed = booster::climb(config, was, fan.speed, millis() - decidedAt);
+        decidedAt = millis();
         toSend = fan.speed;
         const booster::Kept now = booster::toKeep(fanState);
         if (booster::worthKeeping(kept, now) && flash.putBytes("kept", &now, sizeof now) == sizeof now)

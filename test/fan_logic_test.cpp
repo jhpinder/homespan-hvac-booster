@@ -162,6 +162,25 @@ int main() {
         CHECK(decide(c, s, Mode::Heat, 68, 72, 75).speed > 0);
     }
 
+    { // It starts gently, from its slowest, and takes its time. Slowing down and stopping are at once.
+        Config c; c.climbRate = 10; c.minSpeed = 16;
+        float speed = climb(c, 0, 80, 5000);
+        CHECK(speed == 16);
+        for (int i = 0; i < 12; i++) speed = climb(c, speed, 80, 5000);
+        CHECK(std::fabs(speed - 26) < 0.01f);                        // a minute later
+        for (int i = 0; i < 12 * 6; i++) { const float next = climb(c, speed, 80, 5000); CHECK(next >= speed && next <= 80); speed = next; }
+        CHECK(speed == 80);
+        CHECK(climb(c, 80, 31, 5000) == 31);
+        CHECK(climb(c, 80, 0, 5000) == 0);
+        CHECK(climb(c, 0, 0, 5000) == 0);
+        CHECK(climb(c, 0, 10, 5000) == 10);                          // the fastest speed may be set below the slowest
+        CHECK(climb(c, 30, 30.5f, 5000) == 30.5f);
+        CHECK(climb(c, 16, 80, 3600000) < 18);                       // no leap after a long wait either
+        c.climbRate = 0; CHECK(climb(c, 0, 80, 5000) == 80);
+        c.climbRate = 10; c.minSpeed = 0;                            // without a slowest speed it still gets going
+        speed = climb(c, 0, 80, 5000); CHECK(speed > 0 && speed < 1);
+    }
+
     printf("%d passed, %d failed\n", passed, failed);
     return failed != 0;
 }

@@ -47,6 +47,7 @@ struct Config {
     float roomOffset = 0;    // added to the room sensor's reading
     float stopDrop = 1.5f;   // the supply air this far back from its warmest or coolest means that the system stopped. 0: never
     float restartRise = 5;   // and this far up again from its lowest since then, that it is on again
+    float climbRate = 10;    // % a minute: a fan gets faster no quicker than this. 0: at once
 };
 
 // It is also on again when the supply air changes no more than STEADY for STEADY_MS, since a stopped system's ducts keep
@@ -181,6 +182,14 @@ inline Decision decide(const Config &c, State &s, Mode mode, float room, float t
     }
     speed = std::fmin(speed, c.maxSpeed);
     return {speed, want, limited ? Why::Limited : Why::Running};
+}
+
+// A fan that goes from nothing to loud at once is startling, so it starts at its slowest and climbs from there. Slowing down
+// and stopping are never held back. was: the speed until now, ms: how long ago that was decided
+inline float climb(const Config &c, float was, float want, uint32_t ms) {
+    if (c.climbRate <= 0 || want <= was) return want;
+    if (was < c.minSpeed) return std::fmin(want, c.minSpeed);
+    return std::fmin(want, was + c.climbRate * std::fmin((float)ms, 10000.0f) / 60000);
 }
 
 }  // namespace booster

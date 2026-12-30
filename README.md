@@ -22,6 +22,7 @@ Every rule is in `lib/BoosterCommon/src/fan_logic.h`, and `test/run.sh` checks i
 - The fan starts only when the supply air is at least **2 °F** warmer (heating) or cooler (cooling) than the room. So with 66 °F in the duct and 68 °F in the room, it waits for the furnace.
 - Until the difference is more than **4 °F**, it is held to **25%**, so it isn't loud for little gain.
 - Beyond that it goes faster the further the room is from the set temperature.
+- It starts at its slowest speed and gets faster by at most **10%** a minute, so it never bursts out. Slowing down and stopping are at once.
 - **Auto** heats or cools, whichever the room needs, from half a degree (F) away until it reaches the set temperature.
 - If the supply air isn't known, Auto keeps the fan off. Heat and Cool go by room temperature alone.
 
