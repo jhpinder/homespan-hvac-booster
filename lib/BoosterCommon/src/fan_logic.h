@@ -76,7 +76,7 @@ struct Flow {
             return;
         }
         worst = std::fmin(worst, useful);
-        if (std::fabs(useful - held) > STEADY) { held = useful; heldAt = now; }
+        if (!(std::fabs(useful - held) <= STEADY)) { held = useful; heldAt = now; }  // also when held is NAN, after a restart
         if (drop <= 0 || useful >= worst + rise || now - heldAt >= STEADY_MS) { on = true; best = useful; }
     }
 };
@@ -88,6 +88,38 @@ struct State {
     bool limited = true;
     Flow warm, cool;             // the furnace and the AC
 };
+
+// The part of the state that is kept in flash, so that a power cut changes nothing. Without it, a fan would take the warm
+// air that a stopped furnace left in the duct for a running one.
+struct Kept {
+    uint8_t direction = 0;
+    uint8_t warmOn = 1, coolOn = 1;
+    uint8_t unused = 0;
+    float warmBest = NAN, coolBest = NAN;
+};
+
+inline Kept toKeep(const State &s) {
+    Kept k;
+    k.direction = (uint8_t)s.direction;
+    k.warmOn = s.warm.on; k.coolOn = s.cool.on;
+    k.warmBest = s.warm.best; k.coolBest = s.cool.best;
+    return k;
+}
+
+// Worth writing to flash? The best temperature only counts while it is on, and in steps, to spare the flash.
+inline bool worthKeeping(const Kept &was, const Kept &is) {
+    auto moved = [](float a, float b) { return std::isnan(a) != std::isnan(b) || std::fabs(a - b) >= 5; };
+    return was.direction != is.direction || was.warmOn != is.warmOn || was.coolOn != is.coolOn ||
+           (is.warmOn && moved(was.warmBest, is.warmBest)) || (is.coolOn && moved(was.coolBest, is.coolBest));
+}
+
+inline State resume(const Kept &k) {
+    State s;
+    if (k.direction <= (uint8_t)Mode::Cool) s.direction = (Mode)k.direction;
+    s.warm.on = k.warmOn; s.warm.best = k.warmBest;
+    s.cool.on = k.coolOn; s.cool.best = k.coolBest;
+    return s;
+}
 
 struct Decision {
     float speed;  // %, 0 is off

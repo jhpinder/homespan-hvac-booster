@@ -84,6 +84,8 @@ It measures every 5 seconds and broadcasts the temperature on the Wi-Fi network 
 
 One sensor serves every room, and its duct stays warm long after the furnace has stopped, while the other rooms' ducts may already carry cold air. So each thermostat follows the reading, and stops its fan once it has come back 1.5 °F from its warmest (or its coolest, for the AC). The fan may run again when the reading turns round by 5 °F, or holds still for 5 minutes, as it does when a furnace only turns down. It has to be that much because the duct's own heat raises the reading by 1 to 2 °F once the blower stops. Both numbers are settings on the website.
 
+A power cut changes nothing. The mode, the set temperature, the settings, what Auto was doing, and whether the furnace or AC had stopped are all in flash.
+
 ## Building and updating
 
 Copy `secrets.example.h` to `secrets.h` and fill it in. Then, in `esp32-hvac-booster-thermostat` or `esp32-hvac-booster-supply-sensor`:

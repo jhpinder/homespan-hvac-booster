@@ -115,6 +115,43 @@ int main() {
             CHECK((speed > 0) == (rise == 1.0f));
         }
     }
+    // The run recorded on 2026-12-29 and the next one, with one power cut before each reading in turn. From the furnace's stop
+    // (at 98.9) until its next start (at 90), the fan stays off, wherever the cut was. Otherwise it runs.
+    for (float drop : {1.5f, 10.0f}) for (int cut = 0; cut < 22; cut++) {
+        const float supply[] = {80, 95, 110, 114.5f, 111, 104, 98.9f, 93.9f, 91.7f, 92.9f, 93.3f, 90, 85, 80, 76, 72, 70, 68, 90, 105, 112};
+        Config c; c.stopDrop = drop; State s; Kept flash; uint32_t t = 0;
+        for (int i = 0; i < 21; i++) {
+            if (i == cut) { s = resume(flash); t = 0; }                // millis() starts again too
+            CHECK(!(i == cut && decide(c, s, Mode::Auto, NAN, 72, NAN).speed > 0));  // before the sensors have answered
+            follow(c, s, supply[i], t += 30000);
+            const bool runs = decide(c, s, Mode::Auto, 66, 72, supply[i]).speed > 0;
+            if (i >= 6 && i < 18) CHECK(!runs);
+            if (i < 4 || i > 18 || (i == 18 && cut != 18)) CHECK(runs);  // cut just then, it has nothing to compare 90 with yet
+            if (worthKeeping(flash, toKeep(s))) flash = toKeep(s);
+        }
+    }
+    { // The furnace had stopped before the power went, and the duct is still warm
+        Config c; State s;
+        follow(c, s, 114, 1000); follow(c, s, 100, 2000);
+        CHECK(!s.warm.on);
+        State r = resume(toKeep(s));
+        uint32_t t = 0;
+        for (float x = 90; x > 74; x -= 0.1f) { follow(c, r, x, t += 5000); CHECK(decide(c, r, Mode::Heat, 68, 72, x).why == Why::Stopped); }
+        follow(c, r, 80, t += 5000); CHECK(decide(c, r, Mode::Heat, 68, 72, 80).speed > 0);
+        // It was running when the power went, and the reading is far lower now
+        State q; follow(c, q, 114, 1000);
+        r = resume(toKeep(q));
+        follow(c, r, 90, 5000); CHECK(decide(c, r, Mode::Heat, 68, 72, 90).why == Why::Stopped);
+        // Auto was between where it starts and where it stops
+        State h; decide(c, h, Mode::Auto, 69, 70, 100);
+        r = resume(toKeep(h)); follow(c, r, 100, 5000);
+        CHECK(decide(c, r, Mode::Auto, 69.8f, 70, 100).speed > 0);
+        // Rubbish in flash
+        Kept k; k.direction = 77; CHECK(resume(k).direction == Mode::Off);
+        // Small changes aren't written
+        Kept was = toKeep(q); follow(c, q, 115, 6000); CHECK(!worthKeeping(was, toKeep(q)));
+        follow(c, q, 119.5f, 7000); CHECK(worthKeeping(was, toKeep(q)));
+    }
     { // It can be switched off, also while it holds a fan back
         Config c; State s;
         follow(c, s, 90, 0); follow(c, s, 85, 5000);

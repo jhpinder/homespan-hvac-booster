@@ -72,6 +72,8 @@ struct DEV_Thermostat : Service::Thermostat
     booster::SupplyListener supplyAir;
     booster::Config config;
     booster::State fanState;
+    booster::Kept kept; // what flash has of it
+    Preferences flash;
     booster::Decision fan = {0, booster::Mode::Off, booster::Why::NoReading};
     float supplyTemp = NAN; // °F
 
@@ -188,6 +190,14 @@ struct DEV_Thermostat : Service::Thermostat
 
         thisTargetHeatingCoolingState->setValidValues(4, 0, 1, 2, 3);
         thisTemperatureDisplayUnits->setVal(1);
+
+        // Carry on where it was before the power went. The mode and the set temperature are kept by HomeSpan.
+        flash.begin("fan-state");
+        if (flash.getBytesLength("kept") == sizeof kept && flash.getBytes("kept", &kept, sizeof kept) == sizeof kept)
+        {
+            fanState = booster::resume(kept);
+            Serial.printf("Before the restart: Auto was doing %d, furnace %s, AC %s\n", kept.direction, kept.warmOn ? "on" : "stopped", kept.coolOn ? "on" : "stopped");
+        }
 
         if (fanMac)
             fanController = new SpanPoint(fanMac, sizeof(float), sizeof(int));
@@ -496,6 +506,9 @@ struct DEV_Thermostat : Service::Thermostat
         booster::follow(config, fanState, supplyTemp, millis());
         fan = booster::decide(config, fanState, (booster::Mode)thisTargetHeatingCoolingState->getVal(), roomTemp, targetTemp, supplyTemp);
         toSend = fan.speed;
+        const booster::Kept now = booster::toKeep(fanState);
+        if (booster::worthKeeping(kept, now) && flash.putBytes("kept", &now, sizeof now) == sizeof now)
+            kept = now;
         if (thisCurrentHeatingCoolingState->getVal() != (int)fan.action)
             thisCurrentHeatingCoolingState->setVal((int)fan.action);
 #endif
