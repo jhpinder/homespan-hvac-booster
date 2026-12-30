@@ -1,4 +1,4 @@
-// Measures the air coming out of one register, and tells the thermostats. It is also a sensor in the Home app.
+// Measures the air in the supply line, and tells the thermostats. It is also a sensor in the Home app.
 //
 // An ESP32-C3 SuperMini, with the four pads of the SHT45 board joined straight across to four next to each other:
 //

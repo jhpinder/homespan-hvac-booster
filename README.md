@@ -57,11 +57,11 @@ HomeSpan has a `SpanPoint` object for communication between ESP32 boards without
 
 With the chips facing up on both, the four pads are in the same order. Pin 4 is held low to be the sensor's ground. VIN must never go to 5V, since that board has no regulator. Use wires and not a header: a header would carry the SuperMini's heat into the sensor.
 
-The case is in `esp32-hvac-booster-supply-sensor/enclosure`. Print `base.stl` and `lid.stl` as they are, without supports, in PETG or ASA. PLA can go soft on a heating register. Zip ties round the neck hold it to the register and the lid on.
+The sensor is in the supply line, in the mount for a round duct below. There is also a case for lying on a register, which isn't in use. Both are in `esp32-hvac-booster-supply-sensor/enclosure`. For the register case, print `base.stl` and `lid.stl` as they are, without supports, in PETG or ASA. PLA can go soft on a heating register. Zip ties round the neck hold it to the register and the lid on.
 
-![The case](esp32-hvac-booster-supply-sensor/enclosure/preview.png)
+![The register case, not in use](esp32-hvac-booster-supply-sensor/enclosure/preview.png)
 
-### On a 6" round duct
+### In the supply line: a 6" round duct
 
 This mount measures the air inside a round metal duct, just before a booster fan. The box with the SuperMini stays outside, and a printed probe goes in through one hole, with the SHT45 near its tip. Bare metal doesn't give a good reading from outside, since it sits between the temperatures on its two sides.
 
