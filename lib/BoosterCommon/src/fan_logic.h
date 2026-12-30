@@ -46,14 +46,17 @@ struct Config {
     float autoBand = 0.5f;      // how far from the set temperature the room may drift before Auto does something
     float roomOffset = 0;    // added to the room sensor's reading
     float stopDrop = 1.5f;   // the supply air this far back from its warmest or coolest means that the system stopped. 0: never
+    float restartRise = 5;   // and this far up again from its lowest since then, that it is on again
 };
 
-constexpr float RISE = 1;                          // this far up again from its lowest, the system is on again
-constexpr float STEADY = 0.3f;                     // or changing no more than this
-constexpr uint32_t STEADY_MS = 5 * 60 * 1000;      // for this long, since a stopped system's ducts keep drifting
+// It is also on again when the supply air changes no more than STEADY for STEADY_MS, since a stopped system's ducts keep
+// drifting.
+constexpr float STEADY = 0.3f;
+constexpr uint32_t STEADY_MS = 5 * 60 * 1000;
 
 // Follows the supply air, to tell when the furnace or the AC stops. The duct stays warm or cold for a long time after that,
 // and a fan would then blow air that is neither. One sensor serves every room, so this can't wait for the reading to show it.
+// Once the blower has stopped, the duct's own heat makes the reading go up again by a degree or two.
 struct Flow {
     bool on = true;
     float best = NAN;    // the most useful it has been since it came on
@@ -62,7 +65,7 @@ struct Flow {
     uint32_t heldAt = 0;
 
     // useful: higher is more useful, so for cooling it is the temperature with its sign turned round
-    void follow(float useful, float drop, uint32_t now) {
+    void follow(float useful, float drop, float rise, uint32_t now) {
         if (std::isnan(best)) best = useful;
         if (on) {
             best = std::fmax(best, useful);
@@ -74,7 +77,7 @@ struct Flow {
         }
         worst = std::fmin(worst, useful);
         if (std::fabs(useful - held) > STEADY) { held = useful; heldAt = now; }
-        if (drop <= 0 || useful >= worst + RISE || now - heldAt >= STEADY_MS) { on = true; best = useful; }
+        if (drop <= 0 || useful >= worst + rise || now - heldAt >= STEADY_MS) { on = true; best = useful; }
     }
 };
 
@@ -97,8 +100,8 @@ constexpr float SLACK = 0.5f;
 // Call with each supply reading, whether or not the room wants air
 inline void follow(const Config &c, State &s, float supply, uint32_t now) {
     if (std::isnan(supply)) return;
-    s.warm.follow(supply, c.stopDrop, now);
-    s.cool.follow(-supply, c.stopDrop, now);
+    s.warm.follow(supply, c.stopDrop, c.restartRise, now);
+    s.cool.follow(-supply, c.stopDrop, c.restartRise, now);
 }
 
 inline float clampTo(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }

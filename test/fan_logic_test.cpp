@@ -81,7 +81,8 @@ int main() {
         CHECK(at(88.4f).why == Why::Stopped);
         for (float x = 88.4f; x > 74; x -= 0.02f) CHECK(at(x).speed == 0);     // 0.24 a minute, as measured
         CHECK(at(74.5f).speed == 0);
-        CHECK(at(75.2f).speed > 0);                                  // and it heats again
+        CHECK(at(78.8f).why == Why::Stopped);                        // the duct's own heat, not the furnace
+        CHECK(at(79.2f).speed > 0);                                  // and it heats again
     }
     { // A furnace that only turns down settles at a lower temperature. The fan comes back once that is clear.
         Config c; State s; uint32_t t = 0; Decision d{};
@@ -101,7 +102,18 @@ int main() {
         CHECK(at(56.6f).why == Why::Stopped);
         CHECK(at(NAN).speed > 0);                                    // no reading: Cool does what it always did
         CHECK(at(57).why == Why::Stopped);
-        CHECK(at(55.5f).speed > 0);
+        CHECK(at(52.5f).why == Why::Stopped);
+        CHECK(at(51.9f).speed > 0);
+    }
+    { // As recorded in the supply line on 2026-12-29: once the blower had stopped, the reading went up by itself
+        for (float rise : {1.0f, 5.0f}) {
+            Config c; c.restartRise = rise; State s; uint32_t t = 0; float speed = 0;
+            for (float x : {72.8f, 100.4f, 114.5f, 111.1f, 105.0f, 98.9f, 93.9f, 91.7f, 92.9f, 93.3f}) {
+                follow(c, s, x, t += 30000);
+                speed = decide(c, s, Mode::Heat, 68, 72, x).speed;
+            }
+            CHECK((speed > 0) == (rise == 1.0f));
+        }
     }
     { // It can be switched off, also while it holds a fan back
         Config c; State s;
