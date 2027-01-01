@@ -4,8 +4,10 @@
 #include <DHTesp.h>
 #include <Preferences.h>
 #include "cloud.h"
+#include "digits.h"
 #include "rooms.h"
 #include "supply_air.h"
+#include "tm1637.h"
 
 #define MOCK 0
 #define USE_DAIKIN_API 0
@@ -17,7 +19,19 @@
 #include "secrets.h"
 #endif
 
+// A thermostat has one of these two, on the same two pins
 Adafruit_SSD1306 display(128, 32, &Wire, -1);
+Tm1637 digitDisplay;
+
+// Asked the TM1637's way. To an OLED that looks like a call to another address, so it stays quiet.
+static bool findDigits()
+{
+    digitDisplay.begin(SCL, SDA);
+    for (int i = 0; i < 5; i++, delay(20))
+        if (digitDisplay.answers())
+            return true;
+    return false;
+}
 
 // Booster thermostat modes (local)
 enum Modes
@@ -89,6 +103,11 @@ struct DEV_Thermostat : Service::Thermostat
 
     unsigned long showModeDuration = 1500;
     unsigned long prevShowModeUntilMillis = 0;
+
+    bool hasDigits = false; // four digits, or else the OLED
+    const unsigned long showTargetDuration = 3000;
+    unsigned long targetShownAt = 0ul - 3000;
+    const int brightLevel = 7, dimLevel = 1; // of the digits, 0 to 7
 
     unsigned long dimTimeout = 30000;
     unsigned long prevDimMillis = 0;
@@ -184,7 +203,9 @@ struct DEV_Thermostat : Service::Thermostat
         thisTemperatureDisplayUnits = new Characteristic::TemperatureDisplayUnits();
         thisCurrentRelativeHumidity = new Characteristic::CurrentRelativeHumidity();
 
-        if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C))
+        hasDigits = findDigits();
+        Serial.printf("Display: %s\n", hasDigits ? "digits" : "OLED");
+        if (!hasDigits && !display.begin(SSD1306_SWITCHCAPVCC, 0x3C))
         {
             Serial.println(F("SSD1306 allocation failed"));
         }
@@ -258,7 +279,10 @@ struct DEV_Thermostat : Service::Thermostat
                 prevShowModeUntilMillis = millis();
             }
             if (!isnan(wish.target))
+            {
                 thisTargetTemperature->setVal<float>(constrain((wish.target - 32) / 1.8f, 10.0f, 38.0f));
+                targetShownAt = millis();
+            }
             prevDimMillis = millis();
             sendFanSpeed();
             cloud.wishGranted(wish.id);
@@ -302,6 +326,7 @@ struct DEV_Thermostat : Service::Thermostat
         }
         if (thisTargetTemperature->updated())
         {
+            targetShownAt = millis();
             Serial.print("Updated target temperature to ");
             Serial.println(thisTargetTemperature->getNewVal<float>());
 
@@ -321,8 +346,12 @@ struct DEV_Thermostat : Service::Thermostat
             if (!prevModeState)
             {
                 Serial.println("Mode button pressed");
-                // Off, heat, cool, auto, and round again
-                thisTargetHeatingCoolingState->setVal((thisTargetHeatingCoolingState->getVal() + 1) % 4);
+                const int mode = thisTargetHeatingCoolingState->getVal();
+                if (hasDigits)
+                    thisTargetHeatingCoolingState->setVal(mode == OFF ? AUTO : OFF); // heat and cool are in the Home app
+                else
+                    thisTargetHeatingCoolingState->setVal((mode + 1) % 4); // off, heat, cool, auto, and round again
+                targetShownAt = millis() - showTargetDuration;
             }
             prevModeState = true;
             prevShowModeUntilMillis = prevDimMillis = millis();
@@ -335,13 +364,16 @@ struct DEV_Thermostat : Service::Thermostat
 
         if (thisTargetHeatingCoolingState->getVal() == OFF)
         {
-            return; // do not respond to temperature set button presses when system is off
+            // do not respond to temperature set button presses when system is off, other than to say so
+            if (hasDigits && (digitalRead(upPin) == LOW || digitalRead(downPin) == LOW))
+                prevShowModeUntilMillis = prevDimMillis = millis();
+            return;
         }
 
         readValue = digitalRead(upPin);
         if (readValue == LOW)
         {
-            if (!prevUpState)
+            if (!prevUpState && !onlyShowTarget())
             {
                 float newTemp = min(thisTargetTemperature->getVal<float>() + increment, 38.0f);
                 thisTargetTemperature->setVal<float>(newTemp);
@@ -359,7 +391,7 @@ struct DEV_Thermostat : Service::Thermostat
         readValue = digitalRead(downPin);
         if (readValue == LOW)
         {
-            if (!prevDownState)
+            if (!prevDownState && !onlyShowTarget())
             {
                 float newTemp = max(thisTargetTemperature->getVal<float>() - increment, 10.0f);
                 Serial.printf("Down button pressed, new temp: %f\n", newTemp);
@@ -375,8 +407,38 @@ struct DEV_Thermostat : Service::Thermostat
         }
     }
 
+    bool showsTarget() { return millis() - targetShownAt < showTargetDuration; }
+
+    // The digits have room for one temperature, so the first press of up or down only shows the set one. The next ones
+    // change it. The OLED always shows both.
+    bool onlyShowTarget()
+    {
+        if (!hasDigits)
+            return false;
+        const bool only = !showsTarget();
+        targetShownAt = millis();
+        prevShowModeUntilMillis = millis() - showModeDuration;
+        return only;
+    }
+
+    void updateDigits()
+    {
+        const booster::Show show = millis() - prevShowModeUntilMillis < showModeDuration ? booster::Show::Mode
+                                   : showsTarget()                                       ? booster::Show::Target
+                                                                                         : booster::Show::Room;
+        const booster::Digits d = booster::digits(show, thisTargetHeatingCoolingState->getVal(), roomTemp,
+                                                  booster::toF(thisTargetTemperature->getVal<float>()), fan.speed);
+        digitDisplay.show(d.segments, millis() - prevDimMillis > dimTimeout ? dimLevel : brightLevel);
+    }
+
     void updateDisplay()
     {
+        if (hasDigits)
+        {
+            updateDigits();
+            return;
+        }
+
         display.clearDisplay();
         display.setTextColor(SSD1306_WHITE);
 

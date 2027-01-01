@@ -33,7 +33,7 @@ All of it can be set for each room at **booster-fans.jhpinder.com** (its code is
 
 - ESP-WROOM-32
 - DHT22/AM2302 on GPIO25, powered from GPIO26 and GPIO33
-- 0.91 Inch I2C 128x32 OLED on GPIO21 (SDA) and GPIO22 (SCL)
+- 0.91 Inch I2C 128x32 OLED on GPIO21 (SDA) and GPIO22 (SCL), or a TM1637 display with four digits on GPIO21 (DIO) and GPIO22 (CLK). The firmware finds out which one it has. **Power the TM1637 from 3.3V**, not 5V: its board pulls both lines up to its supply.
 - Buttons to ground: up GPIO13, down GPIO12, mode GPIO14
 
 ### Implementation
@@ -42,9 +42,21 @@ The thermostat is based on the HomeSpan library for the ESP32. This enables the 
 
 The display dims after 30 seconds of no button presses. It shows the room's temperature, the set temperature, the mode, and what the fan does: its speed, `wait` (for useful supply air), `ok` (the room is where it should be) or `??` (a sensor isn't heard).
 
+With the TM1637, the first two digits show the room's temperature, and the third a degree sign. The last one shows the fan's speed as horizontal bars: none when it is off, one up to 33%, two up to 66%, and three above that. The first press of up or down shows the set temperature for 3 seconds, and more presses change it. Mode switches between `Auto` and `oFF`, and shows which for a moment. Heat and cool are in the Home app. Two dashes mean that the room's sensor isn't heard.
+
 All thermostats run the same firmware. Each finds its room, name and fan controller by its own MAC address, in `lib/BoosterCommon/src/rooms.h`. To try another fan controller without a new build, type `@F AA:BB:CC:DD:EE:FF` in the serial monitor.
 
 HomeSpan has a `SpanPoint` object for communication between ESP32 boards without the requirement for a centralized wifi network. The thermostat receives a heartbeat/sync int message from the fan controller to determine the correct wireless channel to use for reliability. The thermostat sends a float message to the fan controller every time the thermometer is updated (5 second interval).
+
+### Wall case
+
+For the TM1637, the DHT22 on its small board, three 16 mm push buttons and a 50 x 30 mm ESP32 with its pins on. It is in `esp32-hvac-booster-wall-panel/enclosure`, drawn by `wall_unit.py`. The front and back have been printed, so don't change them without need.
+
+- Print `button-test.stl` first, to check the hole. Then `mask.stl` in black, `front.stl` and `back.stl`, all as they are, without supports.
+- The window is tinted acrylic, 44 x 28 x 3 mm. It goes in from behind, so its edges don't show.
+- Screws: six M3, 8 or 10 mm long, and four M2 x 6 for the display. Heads up to 3.5 mm tall fit.
+
+![The wall case](esp32-hvac-booster-wall-panel/enclosure/preview.png)
 
 ## Supply-air sensor
 ### Hardware
